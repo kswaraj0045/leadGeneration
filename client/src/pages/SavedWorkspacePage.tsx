@@ -15,16 +15,21 @@ import {
   Clock,
   Layers,
   Cpu,
+  Search,
+  ArrowRight,
 } from 'lucide-react';
 import api from '../services/api';
-import { SavedCompany, PipelineStage } from '../types';
+import { SavedCompany, PipelineStage, Company } from '../types';
 import { AppLayout } from '../components/layout/AppLayout';
 import { VerificationBadge, StageBadge } from '../components/common/Badge';
+import { CompanyDetailModal } from '../components/company/CompanyDetailModal';
 
 export const SavedWorkspacePage: React.FC = () => {
   const [savedList, setSavedList] = useState<SavedCompany[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [searchFilter, setSearchFilter] = useState('');
+  const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNotes, setEditNotes] = useState('');
   const [editStatus, setEditStatus] = useState<PipelineStage>('EVALUATING');
@@ -114,23 +119,28 @@ export const SavedWorkspacePage: React.FC = () => {
     { label: 'Disqualified', value: 'DISQUALIFIED' },
   ];
 
+  const displayList = savedList.filter((s) => {
+    if (!searchFilter.trim()) return true;
+    const term = searchFilter.toLowerCase();
+    return (
+      s.company.name.toLowerCase().includes(term) ||
+      s.company.hqCity?.toLowerCase().includes(term) ||
+      s.company.hqCountry?.toLowerCase().includes(term) ||
+      s.tags?.toLowerCase().includes(term)
+    );
+  });
+
   return (
     <AppLayout>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-semibold">
-                Saved Workspace
-              </span>
-              <span className="text-xs font-mono text-saas-secondary">• {savedList.length} Saved Companies</span>
-            </div>
             <h1 className="text-2xl font-bold tracking-tight text-saas-primary">
               Saved Companies
             </h1>
             <p className="text-xs text-saas-secondary mt-0.5">
-              Organize and track companies your business is evaluating, contacting, or partnering with.
+              Manage and organize companies your business is evaluating, contacting, or partnering with.
             </p>
           </div>
 
@@ -154,21 +164,34 @@ export const SavedWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        {/* STAGE TABS */}
-        <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-saas-border">
-          {stages.map((st) => (
-            <button
-              key={st.value}
-              onClick={() => setStatusFilter(st.value)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                statusFilter === st.value
-                  ? 'bg-saas-primary text-white shadow-xs'
-                  : 'bg-white text-saas-secondary hover:text-saas-primary hover:bg-slate-50'
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
+        {/* CONTROLS: SEARCH & STAGE TABS */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-xl border border-saas-border shadow-xs">
+          <div className="relative w-full sm:w-72">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-saas-secondary pointer-events-none" />
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Filter saved companies..."
+              className="w-full pl-8 pr-3 py-1.5 bg-saas-bg border border-saas-border rounded-lg text-xs text-saas-primary focus:outline-none focus:border-saas-accent focus:bg-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
+            {stages.map((st) => (
+              <button
+                key={st.value}
+                onClick={() => setStatusFilter(st.value)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  statusFilter === st.value
+                    ? 'bg-saas-primary text-white shadow-xs'
+                    : 'bg-white text-saas-secondary hover:text-saas-primary hover:bg-slate-50'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* PIPELINE LIST */}
@@ -177,9 +200,9 @@ export const SavedWorkspacePage: React.FC = () => {
             <RefreshCw size={24} className="animate-spin text-saas-accent mx-auto mb-2" />
             <p className="text-xs text-saas-secondary">Loading saved companies...</p>
           </div>
-        ) : savedList.length > 0 ? (
+        ) : displayList.length > 0 ? (
           <div className="space-y-4">
-            {savedList.map((item) => {
+            {displayList.map((item) => {
               const isEditing = editingId === item.id;
               const company = item.company;
 
@@ -191,7 +214,10 @@ export const SavedWorkspacePage: React.FC = () => {
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-saas-primary">
+                        <h3
+                          onClick={() => setSelectedCompany(company)}
+                          className="text-base font-bold text-saas-primary hover:text-saas-accent cursor-pointer transition-colors"
+                        >
                           {company.name}
                         </h3>
                         <VerificationBadge status={company.verificationStatus} size="sm" />
@@ -222,6 +248,13 @@ export const SavedWorkspacePage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCompany(company)}
+                        className="px-2.5 py-1.5 rounded-lg border border-saas-border hover:bg-slate-50 text-xs font-semibold text-saas-primary flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <span>View Profile</span>
+                      </button>
                       <button
                         onClick={() => (isEditing ? setEditingId(null) : handleStartEdit(item))}
                         className="px-2.5 py-1.5 rounded-lg border border-saas-border hover:bg-slate-50 text-xs font-semibold text-saas-primary flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -350,6 +383,15 @@ export const SavedWorkspacePage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* DETAIL MODAL */}
+      {selectedCompany && (
+        <CompanyDetailModal
+          company={selectedCompany}
+          onClose={() => setSelectedCompany(null)}
+          onSaveUpdated={() => fetchSaved()}
+        />
+      )}
     </AppLayout>
   );
 };

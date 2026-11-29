@@ -194,21 +194,13 @@ export const MatchingPage: React.FC = () => {
     <AppLayout>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-saas-accent bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
-                Business Partner Discovery
-              </span>
-              <span className="text-xs text-saas-secondary">
-                Find suppliers, manufacturers & partners
-              </span>
-            </div>
             <h1 className="text-2xl font-bold tracking-tight text-saas-primary">
-              Company Matching
+              Find Business Partners
             </h1>
             <p className="text-xs text-saas-secondary mt-0.5">
-              Select what your business needs and we will find the most suitable companies across the semiconductor and electronics ecosystem.
+              Select your business requirements to discover suitable suppliers, manufacturers, and partners.
             </p>
           </div>
 
@@ -238,15 +230,15 @@ export const MatchingPage: React.FC = () => {
 
         {/* 2-COLUMN LAYOUT: SEARCH REQUIREMENTS & MATCHING RESULTS */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* LEFT COLUMN: WHAT ARE YOU LOOKING FOR? (5 cols) */}
+          {/* LEFT COLUMN: WHAT KIND OF BUSINESS PARTNER DO YOU NEED? (5 cols) */}
           <div className="lg:col-span-5 space-y-5">
             <div className="bg-white rounded-xl border border-saas-border p-5 shadow-xs space-y-6">
               <div>
                 <h2 className="text-base font-bold text-saas-primary">
-                  What are you looking for?
+                  What kind of business partner do you need?
                 </h2>
                 <p className="text-xs text-saas-secondary mt-0.5 leading-relaxed">
-                  Tell us what your business needs. We'll find companies that match your requirements.
+                  Select your requirements to discover suitable companies.
                 </p>
               </div>
 

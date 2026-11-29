@@ -59,29 +59,35 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       title: 'WORKSPACE',
       items: [
         { label: 'Overview', path: '/app/overview', icon: LayoutDashboard },
-        { label: 'Company Discovery', path: '/app/discovery', icon: Search },
-        { label: 'Company Matching', path: '/app/matching', icon: Sparkles },
+        { label: 'Discover Companies', path: '/app/discovery', icon: Search },
+        { label: 'Find Business Partners', path: '/app/matching', icon: Sparkles },
         { label: 'Saved Companies', path: '/app/workspace', icon: Bookmark },
         { label: 'Saved Searches', path: '/app/searches', icon: History },
-        { label: 'Opportunities', path: '/app/opportunities', icon: Zap },
       ],
     },
     {
-      title: 'INTELLIGENCE',
+      title: 'INSIGHTS',
       items: [
         { label: 'Industry Explorer', path: '/app/industries', icon: Layers },
-        { label: 'Locations & Hubs', path: '/app/geographic', icon: Globe2 },
-        { label: 'Market Analytics', path: '/app/analytics', icon: BarChart3 },
+        { label: 'Analytics', path: '/app/analytics', icon: BarChart3 },
+      ],
+    },
+    {
+      title: 'ACCOUNT',
+      items: [
+        { label: 'Subscription & Usage', path: '/app/subscription', icon: CreditCard },
+        { label: 'Settings', path: '/app/settings', icon: Shield },
       ],
     },
   ];
 
-  if (user?.role === 'ADMIN' || user?.role === 'COMPANY_ADMIN') {
+  if (user?.role === 'ADMIN') {
     navSections.push({
       title: 'ADMINISTRATION',
       items: [
-        ...(user?.role === 'ADMIN' ? [{ label: 'Admin Portal', path: '/admin', icon: Shield }] : []),
-        { label: 'Subscription & Plans', path: '/app/subscription', icon: CreditCard },
+        { label: 'Company Management', path: '/admin?tab=companies', icon: Building2 },
+        { label: 'User Management', path: '/admin?tab=users', icon: Users },
+        { label: 'Data Management', path: '/admin?tab=import', icon: Database },
       ],
     });
   }
@@ -90,16 +96,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const getBreadcrumbs = () => {
     const path = location.pathname;
     if (path.includes('/app/overview')) return ['Workspace', 'Overview'];
-    if (path.includes('/app/discovery')) return ['Workspace', 'Company Discovery'];
-    if (path.includes('/app/matching')) return ['Workspace', 'Company Matching'];
+    if (path.includes('/app/discovery')) return ['Workspace', 'Discover Companies'];
+    if (path.includes('/app/matching')) return ['Workspace', 'Find Business Partners'];
     if (path.includes('/app/workspace')) return ['Workspace', 'Saved Companies'];
     if (path.includes('/app/searches')) return ['Workspace', 'Saved Searches'];
-    if (path.includes('/app/opportunities')) return ['Workspace', 'Business Opportunities'];
-    if (path.includes('/app/industries')) return ['Intelligence', 'Industry Explorer'];
-    if (path.includes('/app/geographic')) return ['Intelligence', 'Locations & Hubs'];
-    if (path.includes('/app/analytics')) return ['Intelligence', 'Market Analytics'];
-    if (path.includes('/app/subscription')) return ['Administration', 'Subscription & Plans'];
-    if (path.includes('/admin')) return ['Administration', 'Platform Administration'];
+    if (path.includes('/app/industries')) return ['Insights', 'Industry Explorer'];
+    if (path.includes('/app/geographic')) return ['Insights', 'Locations & Hubs'];
+    if (path.includes('/app/analytics')) return ['Insights', 'Analytics'];
+    if (path.includes('/app/subscription')) return ['Account', 'Subscription & Usage'];
+    if (path.includes('/app/settings')) return ['Account', 'Settings'];
+    if (path.includes('/admin')) return ['Administration', 'Administration Portal'];
     return ['Platform', 'Workspace'];
   };
 
@@ -281,25 +287,19 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
                 type="text"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Search by company name, service, product, or location..."
+                placeholder="Search companies, products, services or locations..."
                 className="w-full pl-9 pr-3 py-1.5 bg-saas-bg border border-saas-border rounded-lg text-xs text-saas-primary placeholder-saas-muted focus:outline-none focus:ring-1 focus:ring-saas-accent focus:bg-white transition-colors"
               />
             </form>
           </div>
 
-          {/* RIGHT: SYSTEM STATUS, NOTIFICATIONS, PROFILE */}
-          <div className="flex items-center gap-3 text-xs">
-            {/* Live Database Sync Badge */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>28 Verified Companies</span>
-            </div>
-
+          {/* RIGHT: NOTIFICATIONS, HELP, USER MENU */}
+          <div className="flex items-center gap-2.5 text-xs">
             {/* Help / Docs */}
             <Link
               to="/app/industries"
               className="p-1.5 rounded-lg text-saas-secondary hover:text-saas-primary hover:bg-saas-bg transition-colors"
-              title="Documentation & Industry Taxonomy Guide"
+              title="Documentation & Taxonomy"
             >
               <HelpCircle size={16} />
             </Link>
@@ -313,6 +313,20 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
               <Bell size={16} />
               <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-saas-accent" />
             </button>
+
+            {/* User Profile Avatar Link */}
+            <Link
+              to="/app/settings"
+              className="flex items-center gap-2 pl-2 border-l border-saas-border text-saas-primary hover:text-saas-accent transition-colors"
+              title="Account Settings"
+            >
+              <div className="w-7 h-7 rounded-full bg-slate-200 text-saas-primary font-bold text-xs flex items-center justify-center shrink-0 border border-slate-300">
+                {user?.fullName?.charAt(0).toUpperCase() || 'U'}
+              </div>
+              <span className="hidden lg:inline text-xs font-semibold max-w-[120px] truncate">
+                {user?.fullName || 'Account'}
+              </span>
+            </Link>
           </div>
         </header>
 

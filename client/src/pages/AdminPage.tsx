@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Shield,
   Upload,
@@ -18,7 +19,16 @@ import { AppLayout } from '../components/layout/AppLayout';
 import { VerificationBadge, PlanBadge } from '../components/common/Badge';
 
 export const AdminPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'companies' | 'users' | 'import' | 'audit'>('companies');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') as 'companies' | 'users' | 'import' | 'audit' || 'companies';
+  const [activeTab, setActiveTab] = useState<'companies' | 'users' | 'import' | 'audit'>(initialTab);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam && ['companies', 'users', 'import', 'audit'].includes(tabParam)) {
+      setActiveTab(tabParam as any);
+    }
+  }, [searchParams]);
   const [stats, setStats] = useState<any | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -129,19 +139,13 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
     <AppLayout>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                Platform Super-Admin
-              </span>
-              <span className="text-xs font-mono text-saas-secondary">• System Access Control</span>
-            </div>
             <h1 className="text-2xl font-bold tracking-tight text-saas-primary">
-              Platform Administration Portal
+              Platform Administration
             </h1>
             <p className="text-xs text-saas-secondary mt-0.5">
-              Review supplier verification requests, administer user organizations, ingest batch CSV dossiers, and inspect security audit logs.
+              Manage companies, verification statuses, registered user accounts, and batch data imports.
             </p>
           </div>
 
@@ -159,27 +163,27 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
         {stats && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
-              <span className="text-[11px] font-medium uppercase text-saas-secondary">Total Companies</span>
+              <span className="text-[11px] font-semibold uppercase text-slate-500">Total Companies</span>
               <div className="text-xl font-bold text-saas-primary font-mono mt-1">{stats.totalCompanies}</div>
-              <span className="text-[10px] text-teal-700 font-mono">{stats.verifiedCompanies} verified audits</span>
+              <span className="text-[11px] text-teal-700 font-mono">{stats.verifiedCompanies} verified</span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
-              <span className="text-[11px] font-medium uppercase text-saas-secondary">Registered Users</span>
+              <span className="text-[11px] font-semibold uppercase text-slate-500">Registered Users</span>
               <div className="text-xl font-bold text-saas-primary font-mono mt-1">{stats.totalUsers}</div>
-              <span className="text-[10px] text-indigo-700 font-mono">{stats.adminUsers} platform admins</span>
+              <span className="text-[11px] text-indigo-700 font-mono">{stats.adminUsers} administrators</span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
-              <span className="text-[11px] font-medium uppercase text-saas-secondary">Organizations</span>
+              <span className="text-[11px] font-semibold uppercase text-slate-500">Organizations</span>
               <div className="text-xl font-bold text-saas-primary font-mono mt-1">{stats.totalOrganizations}</div>
-              <span className="text-[10px] text-blue-700 font-mono">Isolated multi-tenant</span>
+              <span className="text-[11px] text-blue-700 font-mono">Tenant accounts</span>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
-              <span className="text-[11px] font-medium uppercase text-saas-secondary">Security Audit Logs</span>
+              <span className="text-[11px] font-semibold uppercase text-slate-500">Audit Logs</span>
               <div className="text-xl font-bold text-saas-primary font-mono mt-1">{stats.totalAuditLogs}</div>
-              <span className="text-[10px] text-amber-700 font-mono">Immutable traceability</span>
+              <span className="text-[11px] text-amber-700 font-mono">Tracked actions</span>
             </div>
           </div>
         )}
@@ -187,14 +191,17 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
         {/* ADMIN TAB NAVIGATION */}
         <div className="flex border-b border-saas-border space-x-6 text-xs font-semibold">
           {[
-            { id: 'companies', label: 'Company Verification Matrix' },
-            { id: 'users', label: 'Users & Subscriptions' },
-            { id: 'import', label: 'Batch CSV Ingestion Engine' },
-            { id: 'audit', label: 'Security & Action Audit Logs' },
+            { id: 'companies', label: 'Company Management' },
+            { id: 'users', label: 'User Management' },
+            { id: 'import', label: 'Data Management' },
+            { id: 'audit', label: 'Audit Logs' },
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                setSearchParams({ tab: tab.id });
+              }}
               className={`pb-3 border-b-2 transition-all cursor-pointer ${
                 activeTab === tab.id
                   ? 'border-saas-accent text-saas-accent'

@@ -165,19 +165,13 @@ export const DiscoveryPage: React.FC = () => {
     <AppLayout>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         {/* TOP HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-semibold">
-                Company Directory
-              </span>
-              <span className="text-xs font-mono text-saas-secondary">• {totalCount} Verified Companies</span>
-            </div>
             <h1 className="text-2xl font-bold tracking-tight text-saas-primary">
-              Company Discovery
+              Discover Companies
             </h1>
             <p className="text-xs text-saas-secondary mt-0.5">
-              Search and discover verified semiconductor manufacturers, design houses, packaging units, and electronics assembly providers.
+              Explore semiconductor and electronics companies by their services, products and location.
             </p>
           </div>
 
@@ -356,12 +350,11 @@ export const DiscoveryPage: React.FC = () => {
                   <thead className="bg-saas-bg text-saas-secondary font-semibold border-b border-saas-border">
                     <tr>
                       <th className="px-4 py-3">Company</th>
-                      <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3">Industry</th>
                       <th className="px-4 py-3">Location</th>
-                      <th className="px-4 py-3">Services & Capabilities</th>
-                      <th className="px-4 py-3">Certifications</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Action</th>
+                      <th className="px-4 py-3">Services</th>
+                      <th className="px-4 py-3">Verification Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-saas-border">
@@ -406,18 +399,6 @@ export const DiscoveryPage: React.FC = () => {
                                 +{(c.capabilities?.length || 0) - 2}
                               </span>
                             )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap gap-1 max-w-xs">
-                            {c.certifications?.slice(0, 2).map((cert) => (
-                              <span
-                                key={cert.id}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono border border-slate-200"
-                              >
-                                {cert.name}
-                              </span>
-                            ))}
                           </div>
                         </td>
                         <td className="px-4 py-3">

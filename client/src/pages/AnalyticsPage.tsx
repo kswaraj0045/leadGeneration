@@ -88,61 +88,55 @@ export const AnalyticsPage: React.FC = () => {
     <AppLayout>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-semibold">
-                Platform Intelligence Telemetry
-              </span>
-              <span className="text-xs font-mono text-saas-secondary">• Real-Time Aggregation</span>
-            </div>
             <h1 className="text-2xl font-bold tracking-tight text-saas-primary">
-              Semiconductor Supply-Chain Analytics
+              Analytics
             </h1>
             <p className="text-xs text-saas-secondary mt-0.5">
-              Comprehensive telemetry of verified facilities, category distribution, and geographic concentrations.
+              Company distribution, industry breakdown, and geographic coverage across the platform.
             </p>
           </div>
         </div>
 
         {/* METRICS ROW */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white p-5 rounded-xl border border-saas-border shadow-xs">
-            <div className="flex items-center justify-between text-saas-secondary mb-2">
-              <span className="text-xs font-medium uppercase tracking-wider">Total Entities</span>
+          <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
+            <div className="flex items-center justify-between text-saas-secondary mb-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Companies</span>
               <Building2 size={16} className="text-saas-accent" />
             </div>
             <div className="text-2xl font-bold text-saas-primary font-mono">{kpis.totalCompanies}</div>
-            <div className="text-[11px] text-emerald-600 font-medium mt-1">100% normalized profiles</div>
+            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Indexed company profiles</div>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border border-saas-border shadow-xs">
-            <div className="flex items-center justify-between text-saas-secondary mb-2">
-              <span className="text-xs font-medium uppercase tracking-wider">Verified Audits</span>
+          <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
+            <div className="flex items-center justify-between text-saas-secondary mb-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Verified Companies</span>
               <ShieldCheck size={16} className="text-emerald-600" />
             </div>
             <div className="text-2xl font-bold text-saas-primary font-mono">{kpis.verifiedCompanies}</div>
-            <div className="text-[11px] text-saas-secondary mt-1">
-              {kpis.verificationRate}% audited verification rate
+            <div className="text-[11px] text-saas-secondary mt-0.5">
+              {kpis.verificationRate}% verified rate
             </div>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border border-saas-border shadow-xs">
-            <div className="flex items-center justify-between text-saas-secondary mb-2">
-              <span className="text-xs font-medium uppercase tracking-wider">Geographic Hubs</span>
+          <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
+            <div className="flex items-center justify-between text-saas-secondary mb-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Locations</span>
               <Globe size={16} className="text-blue-600" />
             </div>
             <div className="text-2xl font-bold text-saas-primary font-mono">{countryData.length}</div>
-            <div className="text-[11px] text-saas-secondary mt-1">India, Taiwan, US, JP, EU</div>
+            <div className="text-[11px] text-saas-secondary mt-0.5">Global manufacturing hubs</div>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border border-saas-border shadow-xs">
-            <div className="flex items-center justify-between text-saas-secondary mb-2">
-              <span className="text-xs font-medium uppercase tracking-wider">Ecosystem Verticals</span>
+          <div className="bg-white p-4 rounded-xl border border-saas-border shadow-xs">
+            <div className="flex items-center justify-between text-saas-secondary mb-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Industries Covered</span>
               <Layers size={16} className="text-indigo-600" />
             </div>
             <div className="text-2xl font-bold text-saas-primary font-mono">{categoryData.length}</div>
-            <div className="text-[11px] text-saas-secondary mt-1">Foundry, IC, OSAT, PCB, EMS</div>
+            <div className="text-[11px] text-saas-secondary mt-0.5">Supply chain categories</div>
           </div>
         </div>
 

@@ -14,6 +14,7 @@ import { GeographicInsightsPage } from './pages/GeographicInsightsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AdminPage } from './pages/AdminPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
@@ -93,6 +94,14 @@ export const App: React.FC = () => {
           element={
             <ProtectedRoute>
               <SubscriptionPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/app/settings"
+          element={
+            <ProtectedRoute>
+              <SettingsPage />
             </ProtectedRoute>
           }
         />

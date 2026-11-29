@@ -78,6 +78,8 @@ export class AnalyticsController {
             claimedCompanies,
             unverifiedCompanies,
             verificationRate: totalCompanies > 0 ? Math.round((verifiedCompanies / totalCompanies) * 100) : 0,
+            industriesCount: industries.length,
+            countriesCount: countriesRaw.length,
           },
           categoryDistribution,
           countryDistribution,

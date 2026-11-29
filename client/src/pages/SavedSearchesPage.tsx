@@ -97,7 +97,12 @@ export const SavedSearchesPage: React.FC = () => {
                       className="bg-white rounded-xl border border-saas-border p-4 shadow-xs hover:border-slate-300 transition-all flex items-center justify-between"
                     >
                       <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-saas-primary">{s.name}</h3>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-saas-primary">{s.name}</h3>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {new Date(s.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
                         <div className="flex flex-wrap gap-1 text-[10px] font-mono text-saas-secondary">
                           {qParams.q && <span className="bg-slate-100 px-1.5 py-0.5 rounded">q: {qParams.q}</span>}
                           {qParams.category && qParams.category !== 'all' && (

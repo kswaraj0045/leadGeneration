@@ -77,12 +77,38 @@ export const AnalyticsPage: React.FC = () => {
   };
 
   const activeData = data || fallbackData;
-  const kpis = activeData.kpis;
+  const kpis = activeData.kpis || fallbackData.kpis;
   const categoryData = (activeData.categoryDistribution || []).map((c: any) => ({
-    name: c.industry.replace('Semiconductor ', '').replace('Electronics ', ''),
-    count: c.companyCount,
+    name: (c.industry || 'Other').replace('Semiconductor ', '').replace('Electronics ', ''),
+    count: c.companyCount ?? 0,
   }));
   const countryData = activeData.countryDistribution || [];
+
+  const normalizedUsage = usage
+    ? {
+        plan: usage.planCode || usage.plan || 'BASIC',
+        metrics: [
+          {
+            label: 'Monthly Searches',
+            used: usage.currentMonth?.searchesUsed ?? usage.searches?.used ?? 0,
+            limit: usage.limits?.maxMonthlySearches ?? usage.searches?.limit ?? 50,
+            barColor: 'bg-saas-accent',
+          },
+          {
+            label: 'Saved Companies',
+            used: usage.currentMonth?.savedCompaniesCount ?? usage.savedCompanies?.used ?? 0,
+            limit: usage.limits?.maxSavedCompanies ?? usage.savedCompanies?.limit ?? 25,
+            barColor: 'bg-indigo-600',
+          },
+          {
+            label: 'Data Exports',
+            used: usage.currentMonth?.exportsUsed ?? usage.exports?.used ?? 0,
+            limit: usage.limits?.maxMonthlyExports ?? usage.exports?.limit ?? 5,
+            barColor: 'bg-emerald-600',
+          },
+        ],
+      }
+    : null;
 
   return (
     <AppLayout>
@@ -145,10 +171,10 @@ export const AnalyticsPage: React.FC = () => {
           {/* CATEGORY DISTRIBUTION */}
           <div className="bg-white p-6 rounded-xl border border-saas-border shadow-xs">
             <h2 className="text-xs font-bold text-saas-primary uppercase tracking-wide mb-1">
-              Ecosystem Entities by Vertical
+              Companies by Industry
             </h2>
             <p className="text-xs text-saas-secondary mb-4">
-              Normalized distribution across the 6 semiconductor supply chain domains
+              Distribution of companies across semiconductor and electronics categories
             </p>
 
             <div className="h-64">
@@ -175,10 +201,10 @@ export const AnalyticsPage: React.FC = () => {
           {/* GEOGRAPHIC CORRIDOR CONCENTRATION */}
           <div className="bg-white p-6 rounded-xl border border-saas-border shadow-xs">
             <h2 className="text-xs font-bold text-saas-primary uppercase tracking-wide mb-1">
-              Geographic Concentration
+              Geographic Distribution
             </h2>
             <p className="text-xs text-saas-secondary mb-4">
-              Breakdown of manufacturing facilities by country code
+              Breakdown of companies by country
             </p>
 
             <div className="h-64 flex items-center justify-center">
@@ -213,65 +239,40 @@ export const AnalyticsPage: React.FC = () => {
         </div>
 
         {/* SUBSCRIPTION & USAGE QUOTAS WIDGET */}
-        {usage && (
+        {normalizedUsage && (
           <div className="bg-white p-6 rounded-xl border border-saas-border shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-saas-border">
               <div>
                 <h2 className="text-xs font-bold text-saas-primary uppercase tracking-wide">
-                  Account Tier & API Quota Telemetry
+                  Account Plan & Monthly Usage
                 </h2>
                 <p className="text-xs text-saas-secondary">
-                  Current monthly search, export, and saved supplier consumption
+                  Current monthly searches, exports, and saved company limits
                 </p>
               </div>
-              <PlanBadge plan={usage.plan} />
+              <PlanBadge plan={normalizedUsage.plan} />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="font-semibold text-saas-primary">Monthly Searches</span>
-                  <span className="font-mono text-saas-secondary">
-                    {usage.searches.used} / {usage.searches.limit}
-                  </span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className="bg-saas-accent h-2 rounded-full"
-                    style={{ width: `${Math.min(100, (usage.searches.used / usage.searches.limit) * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="font-semibold text-saas-primary">Saved Pipeline Suppliers</span>
-                  <span className="font-mono text-saas-secondary">
-                    {usage.savedCompanies.used} / {usage.savedCompanies.limit}
-                  </span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className="bg-indigo-600 h-2 rounded-full"
-                    style={{ width: `${Math.min(100, (usage.savedCompanies.used / usage.savedCompanies.limit) * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="font-semibold text-saas-primary">Dossier Data Exports</span>
-                  <span className="font-mono text-saas-secondary">
-                    {usage.exports.used} / {usage.exports.limit}
-                  </span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className="bg-emerald-600 h-2 rounded-full"
-                    style={{ width: `${Math.min(100, (usage.exports.used / usage.exports.limit) * 100)}%` }}
-                  />
-                </div>
-              </div>
+              {normalizedUsage.metrics.map((metric) => {
+                const percent = metric.limit > 0 ? Math.min(100, (metric.used / metric.limit) * 100) : 0;
+                return (
+                  <div key={metric.label}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="font-semibold text-saas-primary">{metric.label}</span>
+                      <span className="font-mono text-saas-secondary">
+                        {metric.used} / {metric.limit}
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 rounded-full h-2">
+                      <div
+                        className={`${metric.barColor} h-2 rounded-full`}
+                        style={{ width: `${percent}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

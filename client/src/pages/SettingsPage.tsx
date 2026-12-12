@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Check, AlertCircle, UserPlus, Trash2, Copy, Key, Webhook, Link2 } from 'lucide-react';
+import { Check, AlertCircle, UserPlus, Trash2, Copy, Key, Webhook, Link2, Target, ShieldOff } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { useAuth } from '../context/AuthContext';
 import { PlanBadge } from '../components/common/Badge';
@@ -7,7 +7,30 @@ import api from '../services/api';
 
 export const SettingsPage: React.FC = () => {
   const { user, refreshProfile } = useAuth();
-  const [activeTab, setActiveTab] = useState<'profile' | 'organization' | 'team' | 'developers' | 'crm' | 'security'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'organization' | 'icp' | 'exclusions' | 'team' | 'developers' | 'crm' | 'security'>('profile');
+
+  // ICP Profile & Exclusions state
+  const [icpProfiles, setIcpProfiles] = useState<any[]>([]);
+  const [icpName, setIcpName] = useState('Tier-1 Electronics & OSAT ICP');
+  const [icpCategories, setIcpCategories] = useState('Semiconductor Foundry, PCB Assembly & EMS');
+  const [icpCountries, setIcpCountries] = useState('India, Taiwan, Germany');
+  const [icpCapabilities, setIcpCapabilities] = useState('SMT, PCB Assembly, 28nm');
+  const [icpCerts, setIcpCerts] = useState('ISO 9001, IATF 16949');
+  const [icpMessage, setIcpMessage] = useState<string | null>(null);
+
+  const [exclusions, setExclusions] = useState<any[]>([]);
+  const [exclusionDomainsText, setExclusionDomainsText] = useState('');
+  const [exclusionReason, setExclusionReason] = useState('Existing Customer');
+
+  const fetchIcpAndExclusions = async () => {
+    try {
+      const [icpRes, excRes] = await Promise.all([api.get('/org/icp'), api.get('/org/exclusions')]);
+      if (icpRes.data?.success) setIcpProfiles(icpRes.data.data || []);
+      if (excRes.data?.success) setExclusions(excRes.data.data || []);
+    } catch {
+      // ignore
+    }
+  };
 
   // Developers (API Keys + Webhooks) & CRM state
   const [apiKeys, setApiKeys] = useState<any[]>([]);
@@ -73,6 +96,9 @@ export const SettingsPage: React.FC = () => {
     if ((activeTab === 'developers' || activeTab === 'crm') && canManageTeam) {
       fetchDevAndCrm();
     }
+    if (activeTab === 'icp' || activeTab === 'exclusions') {
+      fetchIcpAndExclusions();
+    }
   }, [activeTab, canManageTeam]);
 
   const handleSendInvite = async (e: React.FormEvent) => {
@@ -107,6 +133,7 @@ export const SettingsPage: React.FC = () => {
 
   // Profile form state
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [bookingLink, setBookingLink] = useState(user?.bookingLink || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -123,7 +150,10 @@ export const SettingsPage: React.FC = () => {
     if (user?.fullName) {
       setFullName(user.fullName);
     }
-  }, [user?.fullName]);
+    if (user?.bookingLink !== undefined) {
+      setBookingLink(user.bookingLink || '');
+    }
+  }, [user?.fullName, user?.bookingLink]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,7 +167,10 @@ export const SettingsPage: React.FC = () => {
 
     setSavingProfile(true);
     try {
-      const res = await api.put('/auth/profile', { fullName: fullName.trim() });
+      const res = await api.put('/auth/profile', {
+        fullName: fullName.trim(),
+        bookingLink: bookingLink.trim(),
+      });
       if (res.data?.success) {
         await refreshProfile();
         setProfileSuccess('Profile updated successfully.');
@@ -219,6 +252,28 @@ export const SettingsPage: React.FC = () => {
             }`}
           >
             Organization
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('icp')}
+            className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'icp'
+                ? 'border-saas-accent text-saas-accent'
+                : 'border-transparent text-saas-secondary hover:text-saas-primary'
+            }`}
+          >
+            ICP Profile
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('exclusions')}
+            className={`pb-2.5 transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'exclusions'
+                ? 'border-saas-accent text-saas-accent'
+                : 'border-transparent text-saas-secondary hover:text-saas-primary'
+            }`}
+          >
+            Exclude Customers
           </button>
           {canManageTeam && (
             <>
@@ -311,6 +366,19 @@ export const SettingsPage: React.FC = () => {
                     className="w-full px-3 py-2 border border-saas-border rounded-lg text-xs text-slate-500 bg-slate-50 cursor-not-allowed"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-saas-primary mb-1">
+                  Booking / Calendar Link (used in <code>{'{{bookingLink}}'}</code> email sequences)
+                </label>
+                <input
+                  type="url"
+                  value={bookingLink}
+                  onChange={(e) => setBookingLink(e.target.value)}
+                  placeholder="https://cal.com/your-name/15min"
+                  className="w-full px-3 py-2 border border-saas-border rounded-lg text-xs text-saas-primary focus:outline-none focus:border-saas-accent"
+                />
               </div>
 
               <div>
@@ -413,6 +481,242 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === 'icp' && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-xl border border-saas-border p-6 shadow-xs space-y-4 text-xs">
+              <div className="flex items-center gap-2">
+                <Target size={16} className="text-saas-accent" />
+                <div>
+                  <h3 className="text-sm font-bold text-saas-primary">Ideal Customer Profile (ICP) &amp; Auto-Grading</h3>
+                  <p className="text-saas-secondary">
+                    Companies matching your active ICP automatically receive an <strong>A / B / C</strong> Fit Grade across Discover Companies and Profiles.
+                  </p>
+                </div>
+              </div>
+
+              {icpMessage && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">{icpMessage}</div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setIcpMessage(null);
+                  const split = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
+                  try {
+                    const res = await api.post('/org/icp', {
+                      name: icpName,
+                      isActive: true,
+                      targetCategories: split(icpCategories),
+                      targetCountries: split(icpCountries),
+                      requiredCapabilities: split(icpCapabilities),
+                      requiredCertifications: split(icpCerts),
+                    });
+                    if (res.data?.success) {
+                      setIcpMessage(res.data.message);
+                      fetchIcpAndExclusions();
+                    }
+                  } catch (err: any) {
+                    alert(err.message || 'Failed to save ICP profile.');
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block font-semibold text-saas-primary mb-1">ICP Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={icpName}
+                    onChange={(e) => setIcpName(e.target.value)}
+                    className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-saas-primary mb-1">Target Categories (comma-separated)</label>
+                    <input
+                      type="text"
+                      value={icpCategories}
+                      onChange={(e) => setIcpCategories(e.target.value)}
+                      className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-saas-primary mb-1">Target Countries (comma-separated)</label>
+                    <input
+                      type="text"
+                      value={icpCountries}
+                      onChange={(e) => setIcpCountries(e.target.value)}
+                      className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-saas-primary mb-1">Required Capabilities</label>
+                    <input
+                      type="text"
+                      value={icpCapabilities}
+                      onChange={(e) => setIcpCapabilities(e.target.value)}
+                      className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-saas-primary mb-1">Required Certifications</label>
+                    <input
+                      type="text"
+                      value={icpCerts}
+                      onChange={(e) => setIcpCerts(e.target.value)}
+                      className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-saas-accent hover:bg-teal-700 text-white font-semibold cursor-pointer"
+                >
+                  Save &amp; Activate ICP
+                </button>
+              </form>
+            </div>
+
+            {icpProfiles.length > 0 && (
+              <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
+                <div className="px-5 py-3 border-b border-saas-border bg-saas-bg text-xs font-bold text-saas-primary">
+                  Saved Organization ICPs ({icpProfiles.length})
+                </div>
+                <div className="divide-y divide-saas-border text-xs">
+                  {icpProfiles.map((icp) => (
+                    <div key={icp.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2 font-bold text-saas-primary">
+                          <span>{icp.name}</span>
+                          {icp.isActive && (
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-saas-secondary mt-0.5">
+                          Countries: {icp.targetCountries?.join(', ') || 'Any'} • Certs: {icp.requiredCertifications?.join(', ') || 'Any'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {!icp.isActive && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.patch(`/org/icp/${icp.id}/activate`);
+                              fetchIcpAndExclusions();
+                            }}
+                            className="px-2.5 py-1 rounded border border-saas-border hover:bg-slate-50 font-semibold cursor-pointer"
+                          >
+                            Set Active
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.delete(`/org/icp/${icp.id}`);
+                            fetchIcpAndExclusions();
+                          }}
+                          className="text-red-600 hover:underline font-semibold cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'exclusions' && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-xl border border-saas-border p-6 shadow-xs space-y-4 text-xs">
+              <div className="flex items-center gap-2">
+                <ShieldOff size={16} className="text-amber-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-saas-primary">Exclude Existing Customers (&ldquo;Do Not Prospect&rdquo;)</h3>
+                  <p className="text-saas-secondary">
+                    Paste website domains (one per line or comma-separated) to hide existing customers or competitors from Discover Companies and Partner Matching.
+                  </p>
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const res = await api.post('/org/exclusions', {
+                    domainsText: exclusionDomainsText,
+                    reason: exclusionReason,
+                  });
+                  if (res.data?.success) {
+                    setExclusionDomainsText('');
+                    fetchIcpAndExclusions();
+                  }
+                }}
+                className="space-y-3"
+              >
+                <textarea
+                  rows={4}
+                  required
+                  value={exclusionDomainsText}
+                  onChange={(e) => setExclusionDomainsText(e.target.value)}
+                  placeholder="example-customer.com&#10;competitor-foundry.io"
+                  className="w-full p-3 font-mono border border-saas-border rounded-lg bg-saas-bg"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    value={exclusionReason}
+                    onChange={(e) => setExclusionReason(e.target.value)}
+                    placeholder="Reason (e.g. Existing Customer)"
+                    className="px-3 py-2 border border-saas-border rounded-lg w-64"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-saas-primary hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                  >
+                    Add to Exclusion List
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
+              <div className="px-5 py-3 border-b border-saas-border bg-saas-bg text-xs font-bold text-saas-primary">
+                Excluded Domains &amp; Accounts ({exclusions.length})
+              </div>
+              {exclusions.length > 0 ? (
+                <div className="divide-y divide-saas-border text-xs">
+                  {exclusions.map((ex) => (
+                    <div key={ex.id} className="px-5 py-3 flex items-center justify-between">
+                      <div>
+                        <span className="font-mono font-semibold text-saas-primary">{ex.domain || ex.companyName}</span>
+                        <span className="text-saas-secondary ml-2">• {ex.reason}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.delete(`/org/exclusions/${ex.id}`);
+                          fetchIcpAndExclusions();
+                        }}
+                        className="text-red-600 hover:underline font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="p-6 text-xs text-slate-400">No excluded accounts or domains configured.</p>
+              )}
+            </div>
           </div>
         )}
 

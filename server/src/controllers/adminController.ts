@@ -6,6 +6,7 @@ import { processAsyncImportJob } from '../jobs/workers.js';
 import { CreditService } from '../services/billingService.js';
 import { reviewUpgradeRequestSchema, grantCreditsSchema } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { toJsonString, parseJsonObject } from '../lib/json.js';
 
 export class AdminController {
   static async getStats(_req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -121,7 +122,7 @@ export class AdminController {
           action: 'ORG_PLAN_UPDATE',
           entityType: 'Organization',
           entityId: id,
-          details: { orgName: updated.name, newPlan: planCode },
+          details: toJsonString({ orgName: updated.name, newPlan: planCode }, '{}'),
         },
       });
 
@@ -188,7 +189,10 @@ export class AdminController {
 
       res.json({
         success: true,
-        data: logs,
+        data: logs.map((l) => ({
+          ...l,
+          details: l.details ? parseJsonObject(l.details) : null,
+        })),
       });
     } catch (err) {
       next(err);
@@ -261,11 +265,11 @@ export class AdminController {
             action: status === 'APPROVED' ? 'UPGRADE_REQUEST_APPROVED' : 'UPGRADE_REQUEST_REJECTED',
             entityType: 'PlanUpgradeRequest',
             entityId: id,
-            details: {
+            details: toJsonString({
               orgName: existing.organization.name,
               fromPlan: existing.currentPlanCode,
               toPlan: existing.requestedPlanCode,
-            },
+            }, '{}'),
           },
         });
 
@@ -363,6 +367,65 @@ export class AdminController {
         message: `Granted ${parsed.amount} bonus credits to ${result.organization.name}.`,
         data: result,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async listQualityReports(_req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const reports = await prisma.dataQualityReport.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        include: {
+          contact: {
+            select: {
+              id: true,
+              fullName: true,
+              jobTitle: true,
+              workEmail: true,
+              emailStatus: true,
+              company: { select: { id: true, name: true } },
+            },
+          },
+          organization: { select: { name: true } },
+          reportedBy: { select: { fullName: true, email: true } },
+        },
+      });
+      res.json({ success: true, data: reports });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async reviewQualityReport(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { status, suppressContact } = req.body as { status: 'RESOLVED' | 'DISMISSED'; suppressContact?: boolean };
+      const existing = await prisma.dataQualityReport.findUnique({ where: { id: req.params.id } });
+      if (!existing) {
+        res.status(404).json({ success: false, message: 'Quality report not found.' });
+        return;
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const rep = await tx.dataQualityReport.update({
+          where: { id: existing.id },
+          data: {
+            status: status === 'DISMISSED' ? 'DISMISSED' : 'RESOLVED',
+            reviewedByUserId: req.user?.userId,
+            reviewedAt: new Date(),
+          },
+        });
+        if (suppressContact) {
+          await tx.contact.update({
+            where: { id: existing.contactId },
+            data: { isSuppressed: true },
+          });
+        }
+        return rep;
+      });
+
+      res.json({ success: true, message: `Quality report ${updated.status.toLowerCase()}.`, data: updated });
     } catch (err) {
       next(err);
     }

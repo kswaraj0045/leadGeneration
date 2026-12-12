@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma.js';
 import { ContactService } from './contactService.js';
+import { IcpService, computeIcpFit } from './icpService.js';
+import { toJsonString } from '../lib/json.js';
 
 export interface CompanyFilterOptions {
   q?: string;
@@ -13,6 +15,7 @@ export interface CompanyFilterOptions {
   product?: string;
   certification?: string;
   verificationStatus?: 'UNVERIFIED' | 'CLAIMED' | 'VERIFIED';
+  excludeExisting?: boolean;
   page?: number;
   limit?: number;
   sortBy?: 'name' | 'yearEstablished' | 'createdAt';
@@ -35,7 +38,7 @@ export class CompanyService {
 
     // Company name search
     if (filters.name && filters.name.trim()) {
-      where.name = { contains: filters.name.trim(), mode: 'insensitive' };
+      where.name = { contains: filters.name.trim() };
     }
 
     // Industry filter (by slug, id, or name)
@@ -46,7 +49,7 @@ export class CompanyService {
             OR: [
               { slug: filters.industry },
               { id: filters.industry },
-              { name: { equals: filters.industry, mode: 'insensitive' } },
+              { name: { contains: filters.industry } },
             ],
           },
         },
@@ -64,12 +67,12 @@ export class CompanyService {
 
     // Company type filter
     if (filters.companyType && filters.companyType !== 'all') {
-      where.companyType = { equals: filters.companyType, mode: 'insensitive' } as any;
+      where.companyType = { contains: filters.companyType.trim() } as any;
     }
 
     // Country / location filter
     if (filters.country && filters.country !== 'all') {
-      where.hqCountry = { equals: filters.country, mode: 'insensitive' } as any;
+      where.hqCountry = { contains: filters.country.trim() } as any;
     }
 
     // Service filter
@@ -79,8 +82,8 @@ export class CompanyService {
         services: {
           some: {
             OR: [
-              { name: { contains: svc, mode: 'insensitive' } },
-              { category: { contains: svc, mode: 'insensitive' } },
+              { name: { contains: svc } },
+              { category: { contains: svc } },
             ],
           },
         },
@@ -94,8 +97,8 @@ export class CompanyService {
         products: {
           some: {
             OR: [
-              { name: { contains: prod, mode: 'insensitive' } },
-              { category: { contains: prod, mode: 'insensitive' } },
+              { name: { contains: prod } },
+              { category: { contains: prod } },
             ],
           },
         },
@@ -109,14 +112,13 @@ export class CompanyService {
           some: {
             name: {
               contains: filters.certification,
-              mode: 'insensitive',
             },
           },
         },
       });
     }
 
-    // Keyword search (PostgreSQL full-text / trigram + tokenized case-insensitive fallback)
+    // Keyword search (SQLite tokenized LIKE search — ASCII case-insensitive)
     if (filters.q && filters.q.trim()) {
       const query = filters.q.trim();
       const tokens = query
@@ -124,34 +126,19 @@ export class CompanyService {
         .map((t) => t.trim())
         .filter((t) => t.length >= 2);
 
-      // Query PostgreSQL full-text + pg_trgm similarity IDs when available
-      let pgMatchedIds: string[] = [];
-      try {
-        const rows = await prisma.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "Company"
-          WHERE to_tsvector('english', coalesce("name",'') || ' ' || coalesce("description",'') || ' ' || coalesce("hqCity",'') || ' ' || coalesce("hqCountry",''))
-                @@ plainto_tsquery('english', ${query})
-             OR similarity("name", ${query}) > 0.25
-          LIMIT 100
-        `;
-        pgMatchedIds = rows.map((r) => r.id);
-      } catch {
-        // Fallback smoothly if pg_trgm/FTS is unavailable
-      }
-
       const tokenClauses: Prisma.CompanyWhereInput[] = (tokens.length > 0 ? tokens : [query]).map((token) => ({
         OR: [
-          { name: { contains: token, mode: 'insensitive' } },
-          { description: { contains: token, mode: 'insensitive' } },
-          { hqCity: { contains: token, mode: 'insensitive' } },
-          { hqState: { contains: token, mode: 'insensitive' } },
-          { hqCountry: { contains: token, mode: 'insensitive' } },
+          { name: { contains: token } },
+          { description: { contains: token } },
+          { hqCity: { contains: token } },
+          { hqState: { contains: token } },
+          { hqCountry: { contains: token } },
           {
             capabilities: {
               some: {
                 OR: [
-                  { name: { contains: token, mode: 'insensitive' } },
-                  { specifications: { contains: token, mode: 'insensitive' } },
+                  { name: { contains: token } },
+                  { specifications: { contains: token } },
                 ],
               },
             },
@@ -160,8 +147,8 @@ export class CompanyService {
             products: {
               some: {
                 OR: [
-                  { name: { contains: token, mode: 'insensitive' } },
-                  { description: { contains: token, mode: 'insensitive' } },
+                  { name: { contains: token } },
+                  { description: { contains: token } },
                 ],
               },
             },
@@ -170,8 +157,8 @@ export class CompanyService {
             services: {
               some: {
                 OR: [
-                  { name: { contains: token, mode: 'insensitive' } },
-                  { description: { contains: token, mode: 'insensitive' } },
+                  { name: { contains: token } },
+                  { description: { contains: token } },
                 ],
               },
             },
@@ -179,12 +166,21 @@ export class CompanyService {
         ],
       }));
 
-      if (pgMatchedIds.length > 0) {
+      andConditions.push(...tokenClauses);
+    }
+
+    if (filters.excludeExisting && userOrgId) {
+      const exclusions = await IcpService.getOrgExclusions(userOrgId);
+      if (exclusions.companyIds.length > 0) {
+        andConditions.push({ id: { notIn: exclusions.companyIds } });
+      }
+      for (const dom of exclusions.domains) {
         andConditions.push({
-          OR: [{ id: { in: pgMatchedIds } }, { AND: tokenClauses }],
+          OR: [
+            { website: null },
+            { NOT: { website: { contains: dom } } },
+          ],
         });
-      } else {
-        andConditions.push(...tokenClauses);
       }
     }
 
@@ -197,7 +193,7 @@ export class CompanyService {
     const sortOrder = filters.sortOrder || 'desc';
     orderBy[sortBy] = sortOrder;
 
-    const [total, companies] = await Promise.all([
+    const [total, companies, activeIcp] = await Promise.all([
       prisma.company.count({ where }),
       prisma.company.findMany({
         where,
@@ -241,14 +237,23 @@ export class CompanyService {
                 select: { id: true, status: true },
               }
             : false,
+          watchedByOrgs: userOrgId
+            ? {
+                where: { organizationId: userOrgId },
+                select: { id: true },
+              }
+            : false,
         },
       }),
+      IcpService.getActiveIcpForOrg(userOrgId),
     ]);
 
     const formatted = companies.map((c) => ({
       ...c,
       isSaved: userOrgId ? (c as any).savedIn?.length > 0 : false,
       savedStatus: userOrgId && (c as any).savedIn?.length > 0 ? (c as any).savedIn[0].status : null,
+      isWatched: userOrgId ? (c as any).watchedByOrgs?.length > 0 : false,
+      icpFit: activeIcp ? computeIcpFit(c, activeIcp) : null,
     }));
 
     return {
@@ -291,6 +296,12 @@ export class CompanyService {
               include: { user: { select: { fullName: true } } },
             }
           : false,
+        watchedByOrgs: userOrgId
+          ? {
+              where: { organizationId: userOrgId },
+              select: { id: true },
+            }
+          : false,
       },
     });
 
@@ -298,10 +309,13 @@ export class CompanyService {
       throw new Error('Company not found.');
     }
 
-    const revealedIds = await ContactService.getRevealedContactIds(
-      userOrgId,
-      company.contacts.map((c) => c.id)
-    );
+    const [revealedIds, activeIcp] = await Promise.all([
+      ContactService.getRevealedContactIds(
+        userOrgId,
+        company.contacts.map((c) => c.id)
+      ),
+      IcpService.getActiveIcpForOrg(userOrgId),
+    ]);
     const maskedContacts = company.contacts.map((c) =>
       ContactService.formatContactForViewer(c, revealedIds)
     );
@@ -313,6 +327,119 @@ export class CompanyService {
       contacts: maskedContacts,
       isSaved: !!savedRecord,
       savedDetails: savedRecord,
+      isWatched: userOrgId ? (company as any).watchedByOrgs?.length > 0 : false,
+      icpFit: activeIcp ? computeIcpFit(company, activeIcp) : null,
+    };
+  }
+
+  static async findLookalikes(companyId: string, userOrgId?: string | null, limit = 6) {
+    const refCompany = await prisma.company.findUnique({
+      where: { id: companyId },
+      include: {
+        category: { include: { industry: true } },
+        capabilities: true,
+        products: true,
+        services: true,
+        certifications: true,
+      },
+    });
+
+    if (!refCompany) {
+      throw Object.assign(new Error('Reference company not found.'), { statusCode: 404 });
+    }
+
+    const [candidates, activeIcp, exclusions] = await Promise.all([
+      prisma.company.findMany({
+        where: { id: { not: refCompany.id } },
+        include: {
+          category: { include: { industry: true } },
+          capabilities: true,
+          products: true,
+          services: true,
+          certifications: true,
+          _count: { select: { contacts: { where: { isSuppressed: false } } } },
+        },
+      }),
+      IcpService.getActiveIcpForOrg(userOrgId),
+      IcpService.getOrgExclusions(userOrgId),
+    ]);
+
+    const refCaps = new Set(refCompany.capabilities.map((c) => c.name.toLowerCase()));
+    const refSvcs = new Set(refCompany.services.map((s) => s.name.toLowerCase()));
+    const refProds = new Set(refCompany.products.map((p) => p.name.toLowerCase()));
+    const refCerts = new Set(refCompany.certifications.map((c) => c.name.toLowerCase()));
+
+    const scored = candidates
+      .filter((c) => !exclusions.companyIds.includes(c.id))
+      .map((cand) => {
+        let score = 0;
+        const matchReasons: string[] = [];
+
+        if (cand.categoryId === refCompany.categoryId) {
+          score += 28;
+          matchReasons.push(`Same category (${cand.category?.name})`);
+        } else if (cand.category?.industryId === refCompany.category?.industryId) {
+          score += 14;
+          matchReasons.push(`Same industry (${cand.category?.industry?.name})`);
+        }
+
+        if (cand.companyType.toLowerCase() === refCompany.companyType.toLowerCase()) {
+          score += 8;
+        }
+
+        const sharedCaps = cand.capabilities
+          .map((c) => c.name)
+          .filter((name) => refCaps.has(name.toLowerCase()));
+        const sharedSvcs = cand.services
+          .map((s) => s.name)
+          .filter((name) => refSvcs.has(name.toLowerCase()));
+        const sharedTechCount = sharedCaps.length + sharedSvcs.length;
+        if (sharedTechCount > 0) {
+          score += Math.min(28, sharedTechCount * 9);
+          matchReasons.push(`Shared capabilities/services: ${[...sharedCaps, ...sharedSvcs].slice(0, 3).join(', ')}`);
+        }
+
+        const sharedProds = cand.products
+          .map((p) => p.name)
+          .filter((name) => refProds.has(name.toLowerCase()));
+        if (sharedProds.length > 0) {
+          score += Math.min(14, sharedProds.length * 7);
+          matchReasons.push(`Similar products: ${sharedProds.slice(0, 2).join(', ')}`);
+        }
+
+        const sharedCerts = cand.certifications
+          .map((c) => c.name)
+          .filter((name) => refCerts.has(name.toLowerCase()));
+        if (sharedCerts.length > 0) {
+          score += Math.min(12, sharedCerts.length * 6);
+          matchReasons.push(`Shared certifications: ${sharedCerts.slice(0, 2).join(', ')}`);
+        }
+
+        if (cand.hqCountry.toLowerCase() === refCompany.hqCountry.toLowerCase()) {
+          score += 6;
+          matchReasons.push(`Same region (${cand.hqCountry})`);
+        }
+
+        if (cand.employeeCountRange && cand.employeeCountRange === refCompany.employeeCountRange) {
+          score += 4;
+        }
+
+        return {
+          company: {
+            ...cand,
+            icpFit: activeIcp ? computeIcpFit(cand, activeIcp) : null,
+          },
+          lookalikeScore: Math.min(99, score),
+          matchReasons: matchReasons.length > 0 ? matchReasons : ['Adjacent electronics ecosystem supplier'],
+        };
+      })
+      .filter((item) => item.lookalikeScore > 0)
+      .sort((a, b) => b.lookalikeScore - a.lookalikeScore)
+      .slice(0, limit);
+
+    return {
+      referenceCompany: { id: refCompany.id, name: refCompany.name },
+      lookalikes: scored,
     };
   }
 
@@ -325,18 +452,18 @@ export class CompanyService {
 
     const [companies, capabilities, products] = await Promise.all([
       prisma.company.findMany({
-        where: { name: { contains: q, mode: 'insensitive' } },
+        where: { name: { contains: q } },
         select: { id: true, name: true, slug: true, hqCountry: true },
         take: 5,
       }),
       prisma.companyCapability.findMany({
-        where: { name: { contains: q, mode: 'insensitive' } },
+        where: { name: { contains: q } },
         select: { name: true, capabilityType: true },
         distinct: ['name'],
         take: 5,
       }),
       prisma.companyProduct.findMany({
-        where: { name: { contains: q, mode: 'insensitive' } },
+        where: { name: { contains: q } },
         select: { name: true, category: true },
         distinct: ['name'],
         take: 5,
@@ -427,11 +554,11 @@ export class CompanyService {
         action: 'COMPANY_VERIFY',
         entityType: 'Company',
         entityId: companyId,
-        details: {
+        details: toJsonString({
           status: verificationStatus,
           notes: verificationNotes,
           companyName: updated.name,
-        },
+        }, '{}'),
       },
     });
 

@@ -1,7 +1,11 @@
 import crypto from 'crypto';
+import dns from 'dns/promises';
+import net from 'net';
 import prisma from '../lib/prisma.js';
 import { CryptoService } from './cryptoService.js';
 import { getWebhookQueue } from '../jobs/queue.js';
+import { config } from '../config/index.js';
+import { parseJsonArray, parseJsonObject, toJsonString } from '../lib/json.js';
 
 export const ALLOWED_WEBHOOK_EVENTS = [
   'lead.saved',
@@ -12,9 +16,84 @@ export const ALLOWED_WEBHOOK_EVENTS = [
 
 export type WebhookEventType = (typeof ALLOWED_WEBHOOK_EVENTS)[number];
 
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().trim();
+  if (normalized.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(normalized.slice(7));
+  }
+  if (net.isIPv4(normalized)) {
+    const parts = normalized.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true; // 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata 169.254.0.0/16
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+    if (a >= 224) return true; // multicast/reserved
+    return false;
+  }
+  if (net.isIPv6(normalized)) {
+    if (normalized === '::' || normalized === '::1') return true;
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA fc00::/7
+    if (normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) {
+      return true; // link-local fe80::/10
+    }
+    return false;
+  }
+  return true;
+}
+
+export async function validateSafeWebhookUrl(rawUrl: string, skipDnsInTest = false): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw Object.assign(new Error('Invalid webhook URL format.'), { statusCode: 400 });
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw Object.assign(new Error('Webhook URL must use http or https protocol.'), { statusCode: 400 });
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    throw Object.assign(new Error('Webhook URL cannot target localhost or internal hostnames (SSRF blocked).'), {
+      statusCode: 400,
+    });
+  }
+
+  if (net.isIP(host) && isPrivateOrReservedIp(host)) {
+    throw Object.assign(new Error('Webhook URL cannot target private, loopback, or link-local IP addresses.'), {
+      statusCode: 400,
+    });
+  }
+
+  if (!skipDnsInTest && !net.isIP(host)) {
+    try {
+      const addresses = await dns.lookup(host, { all: true });
+      if (addresses.length === 0 || addresses.some((a) => isPrivateOrReservedIp(a.address))) {
+        throw Object.assign(new Error('Webhook hostname resolves to a private or restricted IP address.'), {
+          statusCode: 400,
+        });
+      }
+    } catch (err: any) {
+      if (err?.statusCode === 400) throw err;
+      // Allow registration if offline DNS fails only when explicitly not resolving private IP; delivery re-checks DNS
+    }
+  }
+
+  return parsed;
+}
+
 export class WebhookService {
   static async listEndpoints(organizationId: string) {
-    return prisma.webhookEndpoint.findMany({
+    const endpoints = await prisma.webhookEndpoint.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -41,6 +120,7 @@ export class WebhookService {
         },
       },
     });
+    return endpoints.map((ep) => ({ ...ep, events: parseJsonArray(ep.events) }));
   }
 
   static async createEndpoint(params: {
@@ -49,6 +129,7 @@ export class WebhookService {
     description?: string;
     events: string[];
   }) {
+    await validateSafeWebhookUrl(params.url);
     const rawSecret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
     const secretEncrypted = CryptoService.encryptSecret(rawSecret);
 
@@ -58,7 +139,7 @@ export class WebhookService {
         url: params.url,
         description: params.description || null,
         secretEncrypted,
-        events: params.events,
+        events: toJsonString(params.events, '[]'),
         isActive: true,
       },
       select: {
@@ -71,7 +152,10 @@ export class WebhookService {
       },
     });
 
-    return { endpoint, signingSecret: rawSecret };
+    return {
+      endpoint: { ...endpoint, events: parseJsonArray(endpoint.events) },
+      signingSecret: rawSecret,
+    };
   }
 
   static async deleteEndpoint(id: string, organizationId: string) {
@@ -97,13 +181,14 @@ export class WebhookService {
       id: delivery.id,
       event: delivery.eventType,
       timestamp: delivery.createdAt.toISOString(),
-      data: delivery.payload,
+      data: parseJsonObject(delivery.payload),
     });
 
     const secret = CryptoService.decryptSecret(delivery.webhookEndpoint.secretEncrypted);
     const signature = CryptoService.signHmacSha256(secret, bodyString);
 
     try {
+      await validateSafeWebhookUrl(delivery.webhookEndpoint.url, false);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 6000);
       const res = await fetch(delivery.webhookEndpoint.url, {
@@ -151,13 +236,13 @@ export class WebhookService {
     eventType: WebhookEventType | string,
     payload: Record<string, any>
   ): Promise<number> {
-    const endpoints = await prisma.webhookEndpoint.findMany({
+    const allActive = await prisma.webhookEndpoint.findMany({
       where: {
         organizationId,
         isActive: true,
-        events: { has: eventType },
       },
     });
+    const endpoints = allActive.filter((ep) => parseJsonArray(ep.events).includes(eventType));
 
     if (endpoints.length === 0) return 0;
 
@@ -169,7 +254,7 @@ export class WebhookService {
         data: {
           webhookEndpointId: ep.id,
           eventType,
-          payload,
+          payload: toJsonString(payload, '{}'),
           status: 'PENDING',
         },
       });
@@ -178,8 +263,8 @@ export class WebhookService {
         await queue.add('deliver-webhook', { deliveryId: delivery.id }).catch(async () => {
           await this.deliverWebhook(delivery.id);
         });
-      } else {
-        // Test/no-Redis fallback executes cleanly when explicitly invoked or leaves signed PENDING delivery record
+      } else if (config.nodeEnv !== 'test') {
+        void this.deliverWebhook(delivery.id).catch(() => {});
       }
       queued++;
     }

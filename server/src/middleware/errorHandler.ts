@@ -28,6 +28,14 @@ export const errorHandler = (
     return;
   }
 
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    res.status(503).json({
+      success: false,
+      message: 'Database service is currently unavailable. Ensure PostgreSQL is running on port 5432.',
+    });
+    return;
+  }
+
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       res.status(409).json({

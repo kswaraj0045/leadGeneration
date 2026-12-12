@@ -24,6 +24,8 @@ import {
   X,
   Building2,
   CheckCircle2,
+  FileUp,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PlanBadge } from '../common/Badge';
@@ -62,6 +64,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
         { label: 'Discover Companies', path: '/app/discovery', icon: Search },
         { label: 'Company Database', path: '/app/database', icon: Database },
         { label: 'Find Business Partners', path: '/app/matching', icon: Sparkles },
+        { label: 'Enrich List', path: '/app/enrich', icon: FileUp },
+        { label: 'Email Sequences', path: '/app/sequences', icon: Send },
         { label: 'Saved Companies', path: '/app/workspace', icon: Bookmark },
         { label: 'Saved Searches', path: '/app/searches', icon: History },
       ],
@@ -100,6 +104,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     if (path.includes('/app/discovery')) return ['Workspace', 'Discover Companies'];
     if (path.includes('/app/database')) return ['Workspace', 'Company Database'];
     if (path.includes('/app/matching')) return ['Workspace', 'Find Business Partners'];
+    if (path.includes('/app/enrich')) return ['Workspace', 'Enrich List'];
+    if (path.includes('/app/sequences')) return ['Workspace', 'Email Sequences'];
     if (path.includes('/app/workspace')) return ['Workspace', 'Saved Companies'];
     if (path.includes('/app/searches')) return ['Workspace', 'Saved Searches'];
     if (path.includes('/app/industries')) return ['Insights', 'Industry Explorer'];

@@ -269,7 +269,7 @@ Bharat Innovative Photonics,semiconductor-foundry,Foundry,Hyderabad,Telangana,In
           organizationId: companyAdmin.organizationId!,
           userId: companyAdmin.id,
           name: 'Test PCB Alert',
-          queryParams: { q: 'PCB' },
+          queryParams: JSON.stringify({ q: 'PCB' }),
           alertFrequency: 'DAILY',
         },
       });

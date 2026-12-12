@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import prisma from '../lib/prisma.js';
+import { toJsonString } from '../lib/json.js';
 
 export interface ParsedCompanyRow {
   name: string;
@@ -199,10 +200,10 @@ export class ImportService {
           action: 'DATASET_IMPORT',
           entityType: 'DataImport',
           entityId: dataImport.id,
-          details: {
+          details: toJsonString({
             fileName,
             importedRows: importedCount,
-          },
+          }, '{}'),
         },
       });
 

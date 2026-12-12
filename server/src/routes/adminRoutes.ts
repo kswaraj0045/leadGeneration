@@ -16,6 +16,8 @@ router.patch('/organizations/:id/plan', AdminController.updateOrgPlan);
 router.get('/upgrade-requests', AdminController.listUpgradeRequests);
 router.patch('/upgrade-requests/:id', AdminController.reviewUpgradeRequest);
 router.post('/credits/grant', AdminController.grantCredits);
+router.get('/quality-reports', AdminController.listQualityReports);
+router.patch('/quality-reports/:id', AdminController.reviewQualityReport);
 router.get('/claims', ClaimController.listAdminClaims);
 router.patch('/claims/:id', ClaimController.reviewClaim);
 router.post('/import/preview', AdminController.previewImport);

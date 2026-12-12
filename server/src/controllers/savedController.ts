@@ -4,6 +4,7 @@ import { saveCompanySchema, updateSavedCompanySchema, assignLeadSchema, leadActi
 import { WebhookService } from '../services/webhookService.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { getCurrentYearMonth } from '../middleware/usage.js';
+import { parseJsonObject } from '../lib/json.js';
 
 function computeLeadScore(company: any, status: string): number {
   let score = 20;
@@ -77,7 +78,13 @@ export class SavedController {
 
       res.json({
         success: true,
-        data: savedList,
+        data: savedList.map((sc) => ({
+          ...sc,
+          activities: sc.activities.map((a) => ({
+            ...a,
+            metadata: a.metadata ? parseJsonObject(a.metadata) : null,
+          })),
+        })),
       });
     } catch (err) {
       next(err);
@@ -354,7 +361,13 @@ export class SavedController {
         },
       });
 
-      res.json({ success: true, data: activities });
+      res.json({
+        success: true,
+        data: activities.map((a) => ({
+          ...a,
+          metadata: a.metadata ? parseJsonObject(a.metadata) : null,
+        })),
+      });
     } catch (err) {
       next(err);
     }

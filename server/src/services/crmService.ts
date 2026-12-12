@@ -2,6 +2,7 @@ import prisma from '../lib/prisma.js';
 import { config } from '../config/index.js';
 import { CryptoService } from './cryptoService.js';
 import { WebhookService } from './webhookService.js';
+import { parseJsonObject, toJsonString } from '../lib/json.js';
 
 export const DEFAULT_HUBSPOT_FIELD_MAPPING = {
   companyName: 'name',
@@ -35,13 +36,18 @@ export class CrmService {
       : null;
 
     return {
-      integration: integration || {
-        provider: 'HUBSPOT',
-        isConnected: false,
-        portalId: null,
-        fieldMapping: DEFAULT_HUBSPOT_FIELD_MAPPING,
-        lastSyncedAt: null,
-      },
+      integration: integration
+        ? {
+            ...integration,
+            fieldMapping: parseJsonObject(integration.fieldMapping, DEFAULT_HUBSPOT_FIELD_MAPPING),
+          }
+        : {
+            provider: 'HUBSPOT',
+            isConnected: false,
+            portalId: null,
+            fieldMapping: DEFAULT_HUBSPOT_FIELD_MAPPING,
+            lastSyncedAt: null,
+          },
       oauthConfigured,
       authorizeUrl,
     };
@@ -67,7 +73,7 @@ export class CrmService {
         accessTokenEncrypted: encryptedAccess,
         refreshTokenEncrypted: encryptedRefresh,
         portalId: params.portalId || 'HubSpot-Portal',
-        fieldMapping: params.fieldMapping || DEFAULT_HUBSPOT_FIELD_MAPPING,
+        fieldMapping: toJsonString(params.fieldMapping || DEFAULT_HUBSPOT_FIELD_MAPPING, '{}'),
         isConnected: true,
       },
       create: {
@@ -76,7 +82,7 @@ export class CrmService {
         accessTokenEncrypted: encryptedAccess,
         refreshTokenEncrypted: encryptedRefresh,
         portalId: params.portalId || 'HubSpot-Portal',
-        fieldMapping: params.fieldMapping || DEFAULT_HUBSPOT_FIELD_MAPPING,
+        fieldMapping: toJsonString(params.fieldMapping || DEFAULT_HUBSPOT_FIELD_MAPPING, '{}'),
         isConnected: true,
       },
       select: {
@@ -89,7 +95,10 @@ export class CrmService {
       },
     });
 
-    return integration;
+    return {
+      ...integration,
+      fieldMapping: parseJsonObject(integration.fieldMapping, DEFAULT_HUBSPOT_FIELD_MAPPING),
+    };
   }
 
   static async updateFieldMapping(organizationId: string, fieldMapping: Record<string, string>) {
@@ -97,12 +106,14 @@ export class CrmService {
       where: { organizationId_provider: { organizationId, provider: 'HUBSPOT' } },
     });
 
+    const serializedMapping = toJsonString(fieldMapping, '{}');
+
     if (!existing) {
-      return prisma.crmIntegration.create({
+      const created = await prisma.crmIntegration.create({
         data: {
           organizationId,
           provider: 'HUBSPOT',
-          fieldMapping,
+          fieldMapping: serializedMapping,
           isConnected: false,
         },
         select: {
@@ -114,11 +125,15 @@ export class CrmService {
           lastSyncedAt: true,
         },
       });
+      return {
+        ...created,
+        fieldMapping: parseJsonObject(created.fieldMapping, DEFAULT_HUBSPOT_FIELD_MAPPING),
+      };
     }
 
-    return prisma.crmIntegration.update({
+    const updated = await prisma.crmIntegration.update({
       where: { id: existing.id },
-      data: { fieldMapping },
+      data: { fieldMapping: serializedMapping },
       select: {
         id: true,
         provider: true,
@@ -128,6 +143,10 @@ export class CrmService {
         lastSyncedAt: true,
       },
     });
+    return {
+      ...updated,
+      fieldMapping: parseJsonObject(updated.fieldMapping, DEFAULT_HUBSPOT_FIELD_MAPPING),
+    };
   }
 
   static async disconnectHubSpot(organizationId: string) {
@@ -166,7 +185,7 @@ export class CrmService {
     }
 
     const token = CryptoService.decryptSecret(integration.accessTokenEncrypted);
-    const mapping = (integration.fieldMapping as Record<string, string>) || DEFAULT_HUBSPOT_FIELD_MAPPING;
+    const mapping = parseJsonObject<Record<string, string>>(integration.fieldMapping, DEFAULT_HUBSPOT_FIELD_MAPPING);
 
     const properties: Record<string, string> = {};
     if (mapping.companyName) properties[mapping.companyName] = company.name;
@@ -213,7 +232,7 @@ export class CrmService {
           userId: params.userId,
           activityType: 'CRM_PUSHED',
           description: `Pushed ${company.name} to HubSpot CRM (Ref: ${remoteCrmId}).`,
-          metadata: { provider: 'HUBSPOT', remoteCrmId, syncMode, mappedFields: Object.values(mapping) },
+          metadata: toJsonString({ provider: 'HUBSPOT', remoteCrmId, syncMode, mappedFields: Object.values(mapping) }, '{}'),
         },
       });
     }
@@ -226,7 +245,7 @@ export class CrmService {
         action: 'CRM_LEAD_PUSHED',
         entityType: 'Company',
         entityId: company.id,
-        details: { provider: 'HUBSPOT', remoteCrmId, syncMode },
+        details: toJsonString({ provider: 'HUBSPOT', remoteCrmId, syncMode }, '{}'),
       },
     });
 

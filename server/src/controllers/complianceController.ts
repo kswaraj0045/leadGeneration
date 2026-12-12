@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../lib/prisma.js';
 import { optOutSchema } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { toJsonString, parseJsonObject, parseJsonArray } from '../lib/json.js';
 
 export class ComplianceController {
   // Public GDPR/CCPA/DPDP Contact Suppression Request
@@ -9,20 +10,32 @@ export class ComplianceController {
     try {
       const { workEmail, reason } = optOutSchema.parse(req.body);
 
-      const matches = await prisma.contact.updateMany({
-        where: { workEmail: { equals: workEmail, mode: 'insensitive' } },
-        data: { isSuppressed: true },
+      const targetLower = workEmail.trim().toLowerCase();
+      const candidates = await prisma.contact.findMany({
+        where: { workEmail: { contains: targetLower } },
+        select: { id: true, workEmail: true },
       });
+      const exactIds = candidates
+        .filter((c) => c.workEmail?.trim().toLowerCase() === targetLower)
+        .map((c) => c.id);
+
+      const matches =
+        exactIds.length > 0
+          ? await prisma.contact.updateMany({
+              where: { id: { in: exactIds } },
+              data: { isSuppressed: true },
+            })
+          : { count: 0 };
 
       await prisma.auditLog.create({
         data: {
           action: 'GDPR_OPT_OUT',
           entityType: 'Contact',
-          details: {
+          details: toJsonString({
             suppressedCount: matches.count,
             reason: reason || 'User-initiated privacy opt-out',
             emailDomain: workEmail.split('@')[1] || null,
-          },
+          }, '{}'),
         },
       });
 
@@ -68,11 +81,29 @@ export class ComplianceController {
         exportedAt: new Date().toISOString(),
         organization,
         members,
-        savedCompanies,
-        savedSearches,
-        opportunities,
+        savedCompanies: savedCompanies.map((sc) => ({
+          ...sc,
+          activities: sc.activities.map((a) => ({
+            ...a,
+            metadata: a.metadata ? parseJsonObject(a.metadata) : null,
+          })),
+        })),
+        savedSearches: savedSearches.map((s) => ({
+          ...s,
+          queryParams: parseJsonObject(s.queryParams),
+        })),
+        opportunities: opportunities.map((o) => ({
+          ...o,
+          requiredServices: parseJsonArray(o.requiredServices),
+          requiredProducts: parseJsonArray(o.requiredProducts),
+          certificationsRequired: parseJsonArray(o.certificationsRequired),
+          preferredCountries: parseJsonArray(o.preferredCountries),
+        })),
         creditLedgers,
-        auditLogs,
+        auditLogs: auditLogs.map((l) => ({
+          ...l,
+          details: l.details ? parseJsonObject(l.details) : null,
+        })),
       });
     } catch (err) {
       next(err);

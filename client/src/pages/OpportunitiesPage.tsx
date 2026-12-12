@@ -62,6 +62,9 @@ export const OpportunitiesPage: React.FC = () => {
   // Detail & Proposal state
   const [selectedOppDetail, setSelectedOppDetail] = useState<any | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [proposalMessages, setProposalMessages] = useState<Record<string, any[]>>({});
+  const [threadOpenId, setThreadOpenId] = useState<string | null>(null);
+  const [threadReplyText, setThreadReplyText] = useState('');
   const [proposalMessage, setProposalMessage] = useState('');
   const [estimatedLeadTime, setEstimatedLeadTime] = useState('');
   const [quotedUnitPrice, setQuotedUnitPrice] = useState('');
@@ -505,6 +508,76 @@ export const OpportunitiesPage: React.FC = () => {
                               </button>
                             </div>
                           )}
+
+                          {/* DIRECT DEAL THREAD MESSAGING */}
+                          <div className="pt-2 border-t border-slate-100">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (threadOpenId === prop.id) {
+                                  setThreadOpenId(null);
+                                  return;
+                                }
+                                setThreadOpenId(prop.id);
+                                const res = await api.get(`/opportunities/${selectedOppDetail.id}/proposals/${prop.id}/messages`);
+                                if (res.data?.success) {
+                                  setProposalMessages((prev) => ({ ...prev, [prop.id]: res.data.data || [] }));
+                                }
+                              }}
+                              className="text-[11px] font-semibold text-saas-accent hover:underline cursor-pointer"
+                            >
+                              {threadOpenId === prop.id ? 'Hide Deal Thread' : 'Open Direct Deal Thread'}
+                            </button>
+
+                            {threadOpenId === prop.id && (
+                              <div className="mt-2 p-2.5 rounded bg-slate-50 border border-saas-border space-y-2">
+                                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                                  {(proposalMessages[prop.id] || []).length === 0 ? (
+                                    <p className="text-[11px] text-slate-400">No messages in this deal thread yet.</p>
+                                  ) : (
+                                    (proposalMessages[prop.id] || []).map((m: any) => (
+                                      <div key={m.id} className="bg-white p-2 rounded border border-slate-200 text-[11px]">
+                                        <span className="font-bold text-saas-primary">{m.sender?.fullName}: </span>
+                                        <span className="text-saas-secondary">{m.body}</span>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                                <form
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    if (!threadReplyText.trim()) return;
+                                    const res = await api.post(
+                                      `/opportunities/${selectedOppDetail.id}/proposals/${prop.id}/messages`,
+                                      { body: threadReplyText }
+                                    );
+                                    if (res.data?.success) {
+                                      setProposalMessages((prev) => ({
+                                        ...prev,
+                                        [prop.id]: [...(prev[prop.id] || []), res.data.data],
+                                      }));
+                                      setThreadReplyText('');
+                                    }
+                                  }}
+                                  className="flex gap-2"
+                                >
+                                  <input
+                                    type="text"
+                                    value={threadReplyText}
+                                    onChange={(e) => setThreadReplyText(e.target.value)}
+                                    placeholder="Message supplier/buyer on specifications or MOQ..."
+                                    className="flex-1 px-2.5 py-1 bg-white border border-saas-border rounded text-[11px]"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="px-3 py-1 rounded bg-saas-primary text-white text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Send
+                                  </button>
+                                </form>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>

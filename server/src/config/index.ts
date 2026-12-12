@@ -8,7 +8,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1).default('file:./dev.db'),
-  REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
+  REDIS_ENABLED: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((v) => v.toLowerCase() === 'true'),
+  REDIS_URL: z.string().optional().default(''),
   JWT_SECRET: z.string().optional(),
   ENCRYPTION_KEY: z.string().optional(),
   JWT_EXPIRES_IN: z.string().default('7d'),
@@ -52,7 +57,8 @@ export const config = {
   port: env.PORT,
   nodeEnv: env.NODE_ENV,
   databaseUrl: env.DATABASE_URL,
-  redisUrl: env.REDIS_URL,
+  redisEnabled: env.REDIS_ENABLED,
+  redisUrl: env.REDIS_URL.trim(),
   jwtSecret: resolvedJwtSecret,
   encryptionKey: env.ENCRYPTION_KEY?.trim() || '',
   jwtExpiresIn: env.JWT_EXPIRES_IN,

@@ -9,6 +9,7 @@ import {
   reviewClaimSchema,
 } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { toJsonString } from '../lib/json.js';
 
 function extractHostnameDomain(urlOrWebsite: string | null | undefined): string | null {
   if (!urlOrWebsite) return null;
@@ -80,7 +81,7 @@ export class ClaimController {
           action: 'COMPANY_CLAIM_SUBMITTED',
           entityType: 'CompanyClaimRequest',
           entityId: claim.id,
-          details: { companyId, companyName: company.name, workEmail, domainMatched },
+          details: toJsonString({ companyId, companyName: company.name, workEmail, domainMatched }, '{}'),
         },
       });
 
@@ -213,7 +214,7 @@ export class ClaimController {
             action: 'COMPANY_CLAIM_REVIEWED',
             entityType: 'CompanyClaimRequest',
             entityId: id,
-            details: { companyId: claim.companyId, status, reviewNotes },
+            details: toJsonString({ companyId: claim.companyId, status, reviewNotes }, '{}'),
           },
         });
 

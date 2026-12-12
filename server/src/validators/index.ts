@@ -24,6 +24,10 @@ export const companyQuerySchema = z.object({
   product: z.string().optional(),
   certification: z.string().optional(),
   verificationStatus: z.enum(['UNVERIFIED', 'CLAIMED', 'VERIFIED']).optional(),
+  excludeExisting: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((v) => v === true || v === 'true'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(12),
   sortBy: z.enum(['name', 'yearEstablished', 'createdAt']).optional().default('createdAt'),
@@ -37,6 +41,7 @@ export const matchingQuerySchema = z.object({
   preferredCountries: z.array(z.string()).optional().default([]),
   preferredIndustries: z.array(z.string()).optional().default([]),
   requiredCertifications: z.array(z.string()).optional().default([]),
+  excludeExisting: z.boolean().optional().default(false),
   customWeights: z
     .object({
       capabilities: z.number().min(0).max(1).optional(),
@@ -68,6 +73,7 @@ export const updateSavedCompanySchema = z.object({
 
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(120),
+  bookingLink: z.string().trim().url('Valid calendar/booking URL required').optional().or(z.literal('')),
 });
 
 export const updatePasswordSchema = z.object({
@@ -225,7 +231,7 @@ export const createApiKeySchema = z.object({
   scopes: z
     .array(z.string().min(1))
     .optional()
-    .default(['companies:read', 'contacts:read', 'matching:run']),
+    .default(['companies:read', 'contacts:read', 'matching:run', 'analytics:read']),
 });
 
 export const connectCrmSchema = z.object({
@@ -267,4 +273,63 @@ export const resetPasswordSchema = z.object({
 
 export const verifyEmailSchema = z.object({
   token: z.string().min(8, 'Verification token is required'),
+});
+
+export const icpProfileSchema = z.object({
+  name: z.string().trim().min(2, 'ICP name is required').max(120),
+  isActive: z.boolean().optional().default(true),
+  targetIndustries: z.array(z.string().trim()).optional().default([]),
+  targetCategories: z.array(z.string().trim()).optional().default([]),
+  targetCountries: z.array(z.string().trim()).optional().default([]),
+  employeeRanges: z.array(z.string().trim()).optional().default([]),
+  requiredCapabilities: z.array(z.string().trim()).optional().default([]),
+  requiredCertifications: z.array(z.string().trim()).optional().default([]),
+  targetSeniorities: z.array(z.string().trim()).optional().default([]),
+  targetDepartments: z.array(z.string().trim()).optional().default([]),
+});
+
+export const exclusionImportSchema = z.object({
+  domainsText: z.string().optional(),
+  companyId: z.string().optional(),
+  companyName: z.string().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const enrichListSchema = z.object({
+  csvContent: z.string().min(3, 'CSV content is required'),
+  autoRevealTopContact: z.boolean().optional().default(false),
+});
+
+export const sequenceStepInputSchema = z.object({
+  stepOrder: z.coerce.number().int().min(1).max(20),
+  delayDays: z.coerce.number().int().min(0).max(90).default(0),
+  subjectTemplate: z.string().trim().min(3).max(300),
+  bodyTemplate: z.string().trim().min(10).max(5000),
+});
+
+export const sequenceCreateSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  description: z.string().trim().max(500).optional(),
+  isActive: z.boolean().optional().default(true),
+  steps: z.array(sequenceStepInputSchema).min(1, 'At least one step is required'),
+});
+
+export const enrollContactSchema = z.object({
+  contactId: z.string().min(1),
+});
+
+export const reportOutdatedSchema = z.object({
+  reason: z.enum(['EMAIL_BOUNCED', 'LEFT_COMPANY', 'WRONG_TITLE', 'INCORRECT_PHONE']),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const createShortlistSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  notes: z.string().trim().max(1000).optional(),
+  companyIds: z.array(z.string().min(1)).min(1, 'Select at least one company'),
+  expiresInDays: z.coerce.number().int().min(1).max(365).optional(),
+});
+
+export const opportunityMessageSchema = z.object({
+  body: z.string().trim().min(2, 'Message body is required').max(3000),
 });

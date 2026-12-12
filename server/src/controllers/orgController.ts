@@ -5,8 +5,10 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../lib/prisma.js';
 import { config, SUBSCRIPTION_PLANS } from '../config/index.js';
 import { EmailService } from '../services/emailService.js';
-import { acceptInviteSchema, createTeamInviteSchema } from '../validators/index.js';
+import { IcpService } from '../services/icpService.js';
+import { acceptInviteSchema, createTeamInviteSchema, icpProfileSchema, exclusionImportSchema } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { toJsonString } from '../lib/json.js';
 
 const COOKIE_NAME = 'viaset_token';
 const COOKIE_OPTIONS = {
@@ -130,7 +132,7 @@ export class OrgController {
           action: 'TEAM_INVITE_CREATED',
           entityType: 'TeamInvite',
           entityId: invite.id,
-          details: { email, role },
+          details: toJsonString({ email, role }, '{}'),
         },
       });
 
@@ -261,7 +263,7 @@ export class OrgController {
             action: 'TEAM_INVITE_ACCEPTED',
             entityType: 'TeamInvite',
             entityId: invite.id,
-            details: { role: invite.role },
+            details: toJsonString({ role: invite.role }, '{}'),
           },
         });
 
@@ -295,6 +297,127 @@ export class OrgController {
           token: jwtToken,
         },
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // === ICP PROFILES ===
+  static async listIcps(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const icps = await IcpService.listIcps(req.user.organizationId);
+      res.json({ success: true, data: icps });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async createIcp(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const parsed = icpProfileSchema.parse(req.body);
+      const created = await IcpService.saveIcp(req.user.organizationId, parsed);
+      res.status(201).json({
+        success: true,
+        message: `Ideal Customer Profile "${created.name}" saved and activated.`,
+        data: created,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async activateIcp(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const target = await prisma.icpProfile.findUnique({ where: { id: req.params.id } });
+      if (!target || target.organizationId !== req.user.organizationId) {
+        res.status(404).json({ success: false, message: 'ICP profile not found.' });
+        return;
+      }
+      await prisma.$transaction([
+        prisma.icpProfile.updateMany({ where: { organizationId: req.user.organizationId }, data: { isActive: false } }),
+        prisma.icpProfile.update({ where: { id: target.id }, data: { isActive: true } }),
+      ]);
+      res.json({ success: true, message: 'ICP activated.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteIcp(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const target = await prisma.icpProfile.findUnique({ where: { id: req.params.id } });
+      if (!target || target.organizationId !== req.user.organizationId) {
+        res.status(404).json({ success: false, message: 'ICP profile not found.' });
+        return;
+      }
+      await prisma.icpProfile.delete({ where: { id: target.id } });
+      res.json({ success: true, message: 'ICP deleted.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // === EXCLUSION / DO NOT PROSPECT LISTS ===
+  static async listExclusions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const items = await IcpService.listExclusions(req.user.organizationId);
+      res.json({ success: true, data: items });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async addExclusions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const parsed = exclusionImportSchema.parse(req.body);
+      const created = await IcpService.addExclusions(req.user.organizationId, req.user.userId, parsed);
+      res.status(201).json({
+        success: true,
+        message: `Added ${created.length} exclusion entries.`,
+        data: created,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteExclusion(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+      const target = await prisma.excludedCompany.findUnique({ where: { id: req.params.id } });
+      if (!target || target.organizationId !== req.user.organizationId) {
+        res.status(404).json({ success: false, message: 'Exclusion record not found.' });
+        return;
+      }
+      await prisma.excludedCompany.delete({ where: { id: target.id } });
+      res.json({ success: true, message: 'Exclusion removed.' });
     } catch (err) {
       next(err);
     }

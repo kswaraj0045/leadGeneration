@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js';
 import { SUBSCRIPTION_PLANS } from '../config/index.js';
 import { getCurrentYearMonth } from '../middleware/usage.js';
 import { WebhookService } from './webhookService.js';
+import { toJsonString } from '../lib/json.js';
 
 export interface ContactSearchOptions {
   q?: string;
@@ -83,11 +84,11 @@ export class ContactService {
     }
 
     if (filters.department && filters.department !== 'all') {
-      where.department = { contains: filters.department.trim(), mode: 'insensitive' };
+      where.department = { contains: filters.department.trim() };
     }
 
     if (filters.jobTitle && filters.jobTitle.trim()) {
-      where.jobTitle = { contains: filters.jobTitle.trim(), mode: 'insensitive' };
+      where.jobTitle = { contains: filters.jobTitle.trim() };
     }
 
     if (filters.verifiedEmailOnly) {
@@ -96,7 +97,7 @@ export class ContactService {
 
     if (filters.country && filters.country !== 'all') {
       andConditions.push({
-        company: { hqCountry: { equals: filters.country, mode: 'insensitive' } },
+        company: { hqCountry: { contains: filters.country.trim() } },
       });
     }
 
@@ -104,10 +105,10 @@ export class ContactService {
       const q = filters.q.trim();
       andConditions.push({
         OR: [
-          { fullName: { contains: q, mode: 'insensitive' } },
-          { jobTitle: { contains: q, mode: 'insensitive' } },
-          { department: { contains: q, mode: 'insensitive' } },
-          { company: { name: { contains: q, mode: 'insensitive' } } },
+          { fullName: { contains: q } },
+          { jobTitle: { contains: q } },
+          { department: { contains: q } },
+          { company: { name: { contains: q } } },
         ],
       });
     }
@@ -276,7 +277,7 @@ export class ContactService {
           action: 'CONTACT_REVEALED',
           entityType: 'Contact',
           entityId: contactId,
-          details: { companyId: contact.companyId, companyName: contact.company.name },
+          details: toJsonString({ companyId: contact.companyId, companyName: contact.company.name }, '{}'),
         },
       });
 

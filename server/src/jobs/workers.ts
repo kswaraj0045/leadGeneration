@@ -4,9 +4,12 @@ import { CompanyService } from '../services/companyService.js';
 import { ImportService } from '../services/importService.js';
 import { EmailService } from '../services/emailService.js';
 import { WebhookService } from '../services/webhookService.js';
+import { SequenceService } from '../services/sequenceService.js';
 import { config } from '../config/index.js';
+import { parseJsonObject } from '../lib/json.js';
 import {
   QUEUE_NAMES,
+  isRedisConfigured,
   parseRedisConnection,
   getSavedSearchAlertsQueue,
 } from './queue.js';
@@ -32,9 +35,7 @@ export async function processSavedSearchAlertJob(savedSearchId: string): Promise
     return { savedSearchId, matchCount: 0, emailSent: false };
   }
 
-  const params = (savedSearch.queryParams && typeof savedSearch.queryParams === 'object'
-    ? savedSearch.queryParams
-    : {}) as Record<string, any>;
+  const params = parseJsonObject<Record<string, any>>(savedSearch.queryParams, {});
 
   const result = await CompanyService.findCompanies({
     q: params.q || undefined,
@@ -159,7 +160,7 @@ export async function processAsyncImportJob(payload: {
 }
 
 export async function startBackgroundWorkers(): Promise<void> {
-  if (config.nodeEnv === 'test') return;
+  if (config.nodeEnv === 'test' || !isRedisConfigured()) return;
 
   const connection = parseRedisConnection();
 
@@ -170,7 +171,9 @@ export async function startBackgroundWorkers(): Promise<void> {
         if (job.name === 'run-single-alert' && job.data?.savedSearchId) {
           return processSavedSearchAlertJob(job.data.savedSearchId);
         }
-        return processDueSavedSearchAlerts();
+        const alertsProcessed = await processDueSavedSearchAlerts();
+        const sequenceStepsSent = await SequenceService.processDueSequenceSteps();
+        return { alertsProcessed, sequenceStepsSent };
       },
       { connection }
     );

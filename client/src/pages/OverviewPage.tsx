@@ -23,6 +23,11 @@ export const OverviewPage: React.FC = () => {
 
   const [analytics, setAnalytics] = useState<any>(null);
   const [recentCompanies, setRecentCompanies] = useState<Company[]>([]);
+  const [hotLeads, setHotLeads] = useState<{
+    watchedAccounts: any[];
+    hotSignals: any[];
+    recentOpenRfqs: any[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
@@ -32,16 +37,22 @@ export const OverviewPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [overviewRes, companiesRes] = await Promise.all([
+      const [overviewRes, companiesRes, hotRes] = await Promise.allSettled([
         api.get('/analytics/overview'),
         api.get('/companies', { params: { limit: 6 } }),
+        api.get('/companies/watchlist/hot-leads'),
       ]);
 
-      if (overviewRes?.data?.success) {
-        setAnalytics(overviewRes.data.data);
+      if (overviewRes.status === 'fulfilled' && overviewRes.value?.data?.success) {
+        setAnalytics(overviewRes.value.data.data);
+      } else {
+        throw new Error('Unable to load dashboard metrics from the database.');
       }
-      if (companiesRes?.data?.success) {
-        setRecentCompanies(companiesRes.data.data || []);
+      if (companiesRes.status === 'fulfilled' && companiesRes.value?.data?.success) {
+        setRecentCompanies(companiesRes.value.data.data || []);
+      }
+      if (hotRes.status === 'fulfilled' && hotRes.value?.data?.success) {
+        setHotLeads(hotRes.value.data.data);
       }
     } catch (err: any) {
       setError(err?.message || 'Unable to load dashboard metrics from the database.');
@@ -254,6 +265,50 @@ export const OverviewPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {/* HOT LEADS TODAY & WATCHLIST FEED */}
+                {hotLeads && (
+                  <div className="bg-white rounded-xl border border-saas-border shadow-xs overflow-hidden">
+                    <div className="p-4 border-b border-saas-border flex items-center justify-between">
+                      <div>
+                        <h2 className="text-sm font-bold text-saas-primary">Hot Leads Today &amp; Watchlist Alerts</h2>
+                        <p className="text-xs text-saas-secondary mt-0.5">
+                          High-strength buying signals, active RFQs, and followed accounts.
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono text-saas-accent bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
+                        {hotLeads.watchedAccounts.length} Watched
+                      </span>
+                    </div>
+                    <div className="divide-y divide-saas-border text-xs">
+                      {hotLeads.hotSignals.slice(0, 4).map((sig: any) => (
+                        <div
+                          key={sig.id}
+                          onClick={() => sig.company && setSelectedCompany(sig.company)}
+                          className="p-3.5 hover:bg-slate-50 cursor-pointer flex items-start justify-between gap-3"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-saas-primary">{sig.company?.name}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[10px]">
+                                {sig.signalType}
+                              </span>
+                              {sig.isWatchedAccount && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">
+                                  WATCHING
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-saas-secondary mt-0.5">{sig.title}</div>
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-teal-700 shrink-0">
+                            Score {sig.strengthScore}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* RIGHT COLUMN: INDUSTRY DISTRIBUTION & SAVED SHORTCUT */}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Sparkles,
   Sliders,
@@ -48,6 +49,7 @@ export const MatchingPage: React.FC = () => {
   // 4. Certifications
   const [selectedCertifications, setSelectedCertifications] = useState<string[]>([]);
   const [noCertPreference, setNoCertPreference] = useState(true);
+  const [excludeExisting, setExcludeExisting] = useState(false);
 
   // Advanced Preferences (Collapsible)
   const [showAdvancedPreferences, setShowAdvancedPreferences] = useState(false);
@@ -65,6 +67,7 @@ export const MatchingPage: React.FC = () => {
   const [promptNote, setPromptNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [matches, setMatches] = useState<MatchingResultItem[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<any | null>(null);
   const [savedCompanyIds, setSavedCompanyIds] = useState<string[]>([]);
@@ -157,16 +160,32 @@ export const MatchingPage: React.FC = () => {
     }
   };
 
-  const handleRunMatching = async () => {
+  interface MatchingOverrideCriteria {
+    services?: string[];
+    products?: string[];
+    locations?: string[];
+    certifications?: string[];
+    noCertPreference?: boolean;
+  }
+
+  const handleRunMatching = async (overrideCriteria?: MatchingOverrideCriteria) => {
     setLoading(true);
-    setSearched(true);
+    setError(null);
+
+    const servicesToUse = overrideCriteria?.services ?? selectedServices;
+    const productsToUse = overrideCriteria?.products ?? selectedProducts;
+    const locationsToUse = overrideCriteria?.locations ?? selectedLocations;
+    const noCertToUse = overrideCriteria?.noCertPreference ?? noCertPreference;
+    const certsToUse = overrideCriteria?.certifications ?? selectedCertifications;
+
     try {
       const payload = {
-        targetCapabilities: selectedServices,
-        targetServices: selectedServices,
-        targetProducts: selectedProducts,
-        preferredCountries: selectedLocations,
-        requiredCertifications: noCertPreference ? [] : selectedCertifications,
+        targetCapabilities: servicesToUse,
+        targetServices: servicesToUse,
+        targetProducts: productsToUse,
+        preferredCountries: locationsToUse,
+        requiredCertifications: noCertToUse ? [] : certsToUse,
+        excludeExisting,
         customWeights: weights,
       };
 
@@ -174,9 +193,17 @@ export const MatchingPage: React.FC = () => {
       if (res.data?.success) {
         const results = res.data.data?.matches || res.data.data?.results || [];
         setMatches(results);
+        setSearched(true);
+      } else {
+        setMatches([]);
+        setSearched(false);
+        setError(res.data?.message || 'Unable to run company matching. Please try again.');
       }
     } catch (err: any) {
       console.error('Matching query error:', err);
+      setMatches([]);
+      setSearched(false);
+      setError(err?.message || 'Unable to run company matching. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -205,17 +232,29 @@ export const MatchingPage: React.FC = () => {
     setSelectedCertifications([]);
     setNoCertPreference(true);
     setMatches([]);
+    setError(null);
     setSearched(false);
   };
 
   const handlePreFillSample = () => {
-    setSelectedServices(['PCB Assembly', 'Electronics Manufacturing']);
-    setSelectedProducts(['Microcontrollers', 'HDI PCB']);
-    setSelectedLocations(['India']);
+    const sampleServices = ['PCB Assembly', 'Electronics Manufacturing'];
+    const sampleProducts = ['Microcontrollers', 'HDI PCB'];
+    const sampleLocations = ['India'];
+    const sampleCertifications: string[] = [];
+
+    setSelectedServices(sampleServices);
+    setSelectedProducts(sampleProducts);
+    setSelectedLocations(sampleLocations);
+    setSelectedCertifications(sampleCertifications);
     setNoCertPreference(true);
-    setTimeout(() => {
-      handleRunMatching();
-    }, 100);
+
+    void handleRunMatching({
+      services: sampleServices,
+      products: sampleProducts,
+      locations: sampleLocations,
+      certifications: sampleCertifications,
+      noCertPreference: true,
+    });
   };
 
   return (
@@ -242,7 +281,7 @@ export const MatchingPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handleRunMatching}
+              onClick={() => handleRunMatching()}
               disabled={loading}
               className="px-4 py-2 rounded-lg bg-saas-accent hover:bg-teal-700 text-white text-xs font-bold shadow-xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
@@ -554,10 +593,21 @@ export const MatchingPage: React.FC = () => {
                 )}
               </div>
 
+              {/* EXCLUSIONS TOGGLE */}
+              <label className="flex items-center gap-2 text-xs text-saas-primary cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={excludeExisting}
+                  onChange={(e) => setExcludeExisting(e.target.checked)}
+                  className="accent-teal-600"
+                />
+                <span>Hide excluded customers / do-not-prospect accounts</span>
+              </label>
+
               {/* PRIMARY SEARCH BUTTON */}
               <button
                 type="button"
-                onClick={handleRunMatching}
+                onClick={() => handleRunMatching()}
                 disabled={loading}
                 className="w-full py-3 rounded-lg bg-saas-accent hover:bg-teal-700 text-white font-bold text-sm shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
@@ -585,6 +635,33 @@ export const MatchingPage: React.FC = () => {
                 <p className="text-xs text-saas-secondary mt-1">
                   Evaluating 28 verified semiconductor and electronics companies against your requirements.
                 </p>
+              </div>
+            ) : error ? (
+              <div className="bg-white rounded-xl border border-red-200 p-8 text-center shadow-xs space-y-3" role="alert">
+                <div className="w-11 h-11 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+                  <AlertCircle size={22} />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-red-900">Unable to load matching companies</h3>
+                  <p className="text-xs text-red-700 max-w-md mx-auto leading-relaxed">{error}</p>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  {/auth|token|session|sign\s*in|login|expired|unauthori[sz]ed|401/i.test(error) && (
+                    <Link
+                      to="/login"
+                      className="px-4 py-2 rounded-lg bg-saas-accent hover:bg-teal-700 text-white text-xs font-semibold transition-colors"
+                    >
+                      Sign In Again
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRunMatching()}
+                    className="px-4 py-2 rounded-lg border border-saas-border bg-white hover:bg-slate-50 text-xs font-semibold text-saas-primary transition-colors cursor-pointer"
+                  >
+                    Try Again
+                  </button>
+                </div>
               </div>
             ) : searched && matches.length > 0 ? (
               <div className="space-y-4">

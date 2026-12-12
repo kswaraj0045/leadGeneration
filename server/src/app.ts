@@ -9,6 +9,7 @@ import { config } from './config/index.js';
 import prisma from './lib/prisma.js';
 import { logger, initSentry } from './lib/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { isRedisConfigured } from './jobs/queue.js';
 
 import authRoutes from './routes/authRoutes.js';
 import companyRoutes from './routes/companyRoutes.js';
@@ -23,6 +24,9 @@ import opportunityRoutes from './routes/opportunityRoutes.js';
 import orgRoutes from './routes/orgRoutes.js';
 import integrationsRoutes from './routes/integrationsRoutes.js';
 import complianceRoutes from './routes/complianceRoutes.js';
+import enrichRoutes from './routes/enrichRoutes.js';
+import sequenceRoutes from './routes/sequenceRoutes.js';
+import shortlistRoutes from './routes/shortlistRoutes.js';
 
 export const createApp = () => {
   initSentry();
@@ -93,38 +97,44 @@ export const createApp = () => {
     });
   });
 
-  // Readiness health check (PostgreSQL + Redis)
+  // Readiness health check (SQLite + optional Redis)
   app.get('/health/ready', async (_req, res) => {
-    let dbStatus: 'up' | 'down' = 'down';
-    let redisStatus: 'up' | 'down' = 'down';
+    let dbUp = false;
+    let redisStatus: string = 'disabled (in-process)';
 
     try {
       await prisma.$queryRaw`SELECT 1`;
-      dbStatus = 'up';
+      dbUp = true;
     } catch {
-      dbStatus = 'down';
+      dbUp = false;
     }
 
-    const pingRedis = new IORedis(config.redisUrl, {
-      connectTimeout: 1500,
-      maxRetriesPerRequest: 1,
-      lazyConnect: true,
-    });
-    try {
-      await pingRedis.connect();
-      const pong = await pingRedis.ping();
-      redisStatus = pong === 'PONG' ? 'up' : 'down';
-    } catch {
-      redisStatus = 'down';
-    } finally {
-      await pingRedis.quit().catch(() => {});
+    const redisEnabled = isRedisConfigured();
+    let redisOk = true;
+    if (redisEnabled) {
+      const pingRedis = new IORedis(config.redisUrl, {
+        connectTimeout: 1500,
+        maxRetriesPerRequest: 1,
+        lazyConnect: true,
+      });
+      try {
+        await pingRedis.connect();
+        const pong = await pingRedis.ping();
+        redisStatus = pong === 'PONG' ? 'up' : 'down';
+        redisOk = pong === 'PONG';
+      } catch {
+        redisStatus = 'down';
+        redisOk = false;
+      } finally {
+        await pingRedis.quit().catch(() => {});
+      }
     }
 
-    const ready = dbStatus === 'up' && redisStatus === 'up';
+    const ready = dbUp && redisOk;
     res.status(ready ? 200 : 503).json({
       status: ready ? 'ready' : 'degraded',
       checks: {
-        database: dbStatus,
+        database: dbUp ? 'up (sqlite)' : 'down',
         redis: redisStatus,
       },
       timestamp: new Date().toISOString(),
@@ -145,6 +155,9 @@ export const createApp = () => {
   app.use('/api/v1/org', orgRoutes);
   app.use('/api/v1/integrations', integrationsRoutes);
   app.use('/api/v1/compliance', complianceRoutes);
+  app.use('/api/v1/enrich', enrichRoutes);
+  app.use('/api/v1/sequences', sequenceRoutes);
+  app.use('/api/v1/shortlists', shortlistRoutes);
 
   // Fallback 404 handler
   app.use('*', (req, res) => {

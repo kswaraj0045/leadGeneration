@@ -13,6 +13,10 @@ let savedSearchQueue: Queue | null = null;
 let dataJobsQueue: Queue | null = null;
 let webhookQueue: Queue | null = null;
 
+export function isRedisConfigured(): boolean {
+  return Boolean(config.redisEnabled && config.redisUrl);
+}
+
 export function parseRedisConnection(): ConnectionOptions {
   try {
     const url = new URL(config.redisUrl);
@@ -35,7 +39,7 @@ export function parseRedisConnection(): ConnectionOptions {
 }
 
 export function getRedisClient(): IORedis | null {
-  if (config.nodeEnv === 'test') return null;
+  if (config.nodeEnv === 'test' || !isRedisConfigured()) return null;
   if (!sharedRedis) {
     sharedRedis = new IORedis(config.redisUrl, {
       maxRetriesPerRequest: null,
@@ -50,7 +54,7 @@ export function getRedisClient(): IORedis | null {
 }
 
 export function getSavedSearchAlertsQueue(): Queue | null {
-  if (config.nodeEnv === 'test') return null;
+  if (config.nodeEnv === 'test' || !isRedisConfigured()) return null;
   if (!savedSearchQueue) {
     savedSearchQueue = new Queue(QUEUE_NAMES.SAVED_SEARCH_ALERTS, {
       connection: parseRedisConnection(),
@@ -66,7 +70,7 @@ export function getSavedSearchAlertsQueue(): Queue | null {
 }
 
 export function getDataJobsQueue(): Queue | null {
-  if (config.nodeEnv === 'test') return null;
+  if (config.nodeEnv === 'test' || !isRedisConfigured()) return null;
   if (!dataJobsQueue) {
     dataJobsQueue = new Queue(QUEUE_NAMES.DATA_JOBS, {
       connection: parseRedisConnection(),
@@ -82,7 +86,7 @@ export function getDataJobsQueue(): Queue | null {
 }
 
 export function getWebhookQueue(): Queue | null {
-  if (config.nodeEnv === 'test') return null;
+  if (config.nodeEnv === 'test' || !isRedisConfigured()) return null;
   if (!webhookQueue) {
     webhookQueue = new Queue(QUEUE_NAMES.WEBHOOK_DELIVERY, {
       connection: parseRedisConnection(),

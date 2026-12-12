@@ -5,6 +5,8 @@ export interface User {
   email: string;
   fullName: string;
   role: UserRole;
+  emailVerified?: boolean;
+  bookingLink?: string | null;
   organizationId?: string | null;
   organization?: Organization | null;
   createdAt: string;
@@ -164,6 +166,8 @@ export interface Company {
   contacts?: Contact[];
   intentSignals?: IntentSignal[];
   _count?: { contacts: number };
+  icpFit?: { grade: 'A' | 'B' | 'C'; score: number; reasons: string[] } | null;
+  isWatched?: boolean;
   createdAt: string;
   updatedAt: string;
 }

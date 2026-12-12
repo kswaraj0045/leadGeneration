@@ -3,6 +3,7 @@ import { CompanyService } from '../services/companyService.js';
 import { companyQuerySchema, verifyCompanySchema, companyCreateUpdateSchema } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import prisma from '../lib/prisma.js';
+import { toJsonString } from '../lib/json.js';
 
 export class CompanyController {
   static async list(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -195,7 +196,7 @@ export class CompanyController {
           action: 'COMPANY_CREATE',
           entityType: 'Company',
           entityId: created.id,
-          details: { name: created.name },
+          details: toJsonString({ name: created.name }, '{}'),
         },
       });
 
@@ -221,13 +222,140 @@ export class CompanyController {
           action: 'COMPANY_DELETE',
           entityType: 'Company',
           entityId: id,
-          details: { name: deleted.name },
+          details: toJsonString({ name: deleted.name }, '{}'),
         },
       });
 
       res.json({
         success: true,
         message: 'Company deleted successfully',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async lookalikes(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 6));
+      const result = await CompanyService.findLookalikes(id, req.user?.organizationId || null, limit);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async watchCompany(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization membership required.' });
+        return;
+      }
+      const { id: companyId } = req.params;
+      const company = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true, name: true } });
+      if (!company) {
+        res.status(404).json({ success: false, message: 'Company not found.' });
+        return;
+      }
+
+      const watch = await prisma.companyWatch.upsert({
+        where: { organizationId_companyId: { organizationId: req.user.organizationId, companyId } },
+        update: { lastCheckedAt: new Date() },
+        create: {
+          organizationId: req.user.organizationId,
+          companyId,
+          userId: req.user.userId,
+        },
+      });
+
+      res.status(201).json({ success: true, message: `Following ${company.name} for hot lead alerts.`, data: watch });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async unwatchCompany(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization membership required.' });
+        return;
+      }
+      await prisma.companyWatch.deleteMany({
+        where: { organizationId: req.user.organizationId, companyId: req.params.id },
+      });
+      res.json({ success: true, message: 'Removed from watchlist.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getHotLeads(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required.' });
+        return;
+      }
+
+      const [watches, recentSignals, openRfqs] = await Promise.all([
+        prisma.companyWatch.findMany({
+          where: { organizationId: req.user.organizationId },
+          include: {
+            company: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                hqCity: true,
+                hqCountry: true,
+                verificationStatus: true,
+                intentSignals: { orderBy: { signalDate: 'desc' }, take: 2 },
+                _count: { select: { contacts: { where: { isSuppressed: false } } } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        }),
+        prisma.intentSignal.findMany({
+          orderBy: [{ strengthScore: 'desc' }, { signalDate: 'desc' }],
+          take: 8,
+          include: {
+            company: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                hqCity: true,
+                hqCountry: true,
+                companyType: true,
+                verificationStatus: true,
+              },
+            },
+          },
+        }),
+        prisma.opportunity.findMany({
+          where: { status: 'OPEN' },
+          orderBy: { createdAt: 'desc' },
+          take: 4,
+          include: {
+            organization: { select: { name: true, country: true } },
+          },
+        }),
+      ]);
+
+      const watchedCompanyIds = new Set(watches.map((w) => w.companyId));
+
+      res.json({
+        success: true,
+        data: {
+          watchedAccounts: watches.map((w) => w.company),
+          hotSignals: recentSignals.map((s) => ({
+            ...s,
+            isWatchedAccount: watchedCompanyIds.has(s.companyId),
+          })),
+          recentOpenRfqs: openRfqs,
+        },
       });
     } catch (err) {
       next(err);

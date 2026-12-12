@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Filter,
@@ -20,11 +20,13 @@ import {
   Unlock,
   Mail,
   Phone,
+  AlertCircle,
 } from 'lucide-react';
 import api from '../services/api';
 import { Company, Contact } from '../types';
 import { CompanyCard } from '../components/company/CompanyCard';
 import { CompanyDetailModal } from '../components/company/CompanyDetailModal';
+import { CompareCompaniesModal } from '../components/company/CompareCompaniesModal';
 import { AppLayout } from '../components/layout/AppLayout';
 import { VerificationBadge } from '../components/common/Badge';
 
@@ -48,13 +50,18 @@ export const DiscoveryPage: React.FC = () => {
   const [companyType, setCompanyType] = useState(searchParams.get('companyType') || 'all');
   const [country, setCountry] = useState(searchParams.get('country') || 'all');
   const [verificationStatus, setVerificationStatus] = useState(searchParams.get('verificationStatus') || 'all');
+  const [excludeExisting, setExcludeExisting] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [companiesError, setCompaniesError] = useState<string | null>(null);
 
   // Contacts (Decision Makers) state
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsError, setContactsError] = useState<string | null>(null);
   const [contactQ, setContactQ] = useState('');
   const [jobTitleFilter, setJobTitleFilter] = useState('');
   const [seniorityFilter, setSeniorityFilter] = useState('all');
@@ -64,6 +71,9 @@ export const DiscoveryPage: React.FC = () => {
   const [contactTotalPages, setContactTotalPages] = useState(1);
   const [contactTotalCount, setContactTotalCount] = useState(0);
   const [revealingId, setRevealingId] = useState<string | null>(null);
+  const [sequences, setSequences] = useState<Array<{ id: string; name: string }>>([]);
+  const [enrollingId, setEnrollingId] = useState<string | null>(null);
+  const [enrolledStatus, setEnrolledStatus] = useState<Record<string, string>>({});
 
   // Save search modal state
   const [saveSearchOpen, setSaveSearchOpen] = useState(false);
@@ -88,6 +98,7 @@ export const DiscoveryPage: React.FC = () => {
 
   const fetchCompanies = async () => {
     setLoading(true);
+    setCompaniesError(null);
     try {
       const params: Record<string, any> = { page, limit: 12 };
       if (q.trim()) params.q = q.trim();
@@ -108,15 +119,21 @@ export const DiscoveryPage: React.FC = () => {
       if (companyType !== 'all') params.companyType = companyType;
       if (country !== 'all') params.country = country;
       if (verificationStatus !== 'all') params.verificationStatus = verificationStatus;
+      if (excludeExisting) params.excludeExisting = 'true';
 
       const res = await api.get('/companies', { params });
       if (res.data?.success) {
         setCompanies(res.data.data);
         setTotalPages(res.data.meta?.totalPages || 1);
         setTotalCount(res.data.meta?.total || 0);
+      } else {
+        setCompanies([]);
+        setCompaniesError(res.data?.message || 'Unable to load companies. Please try again.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching companies:', err);
+      setCompanies([]);
+      setCompaniesError(err?.message || 'Unable to load companies. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -124,6 +141,7 @@ export const DiscoveryPage: React.FC = () => {
 
   const fetchContacts = async () => {
     setContactsLoading(true);
+    setContactsError(null);
     try {
       const params: Record<string, any> = { page: contactPage, limit: 12 };
       if (contactQ.trim()) params.q = contactQ.trim();
@@ -138,9 +156,14 @@ export const DiscoveryPage: React.FC = () => {
         setContacts(res.data.data || []);
         setContactTotalPages(res.data.meta?.totalPages || 1);
         setContactTotalCount(res.data.meta?.total || 0);
+      } else {
+        setContacts([]);
+        setContactsError(res.data?.message || 'Unable to load decision makers. Please try again.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching contacts:', err);
+      setContacts([]);
+      setContactsError(err?.message || 'Unable to load decision makers. Please try again.');
     } finally {
       setContactsLoading(false);
     }
@@ -150,13 +173,39 @@ export const DiscoveryPage: React.FC = () => {
     if (discoveryTab === 'companies') {
       fetchCompanies();
     }
-  }, [discoveryTab, page, category, companyType, country, verificationStatus]);
+  }, [discoveryTab, page, category, companyType, country, verificationStatus, excludeExisting]);
 
   useEffect(() => {
     if (discoveryTab === 'contacts') {
       fetchContacts();
+      if (sequences.length === 0) {
+        api
+          .get('/sequences')
+          .then((res) => {
+            if (res.data?.success && Array.isArray(res.data.data)) {
+              setSequences(res.data.data);
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, [discoveryTab, contactPage, seniorityFilter, departmentFilter, verifiedEmailOnly, country]);
+
+  const handleEnrollInSequence = async (contactId: string, sequenceId: string) => {
+    if (!sequenceId) return;
+    setEnrollingId(contactId);
+    try {
+      const res = await api.post(`/sequences/${sequenceId}/enroll`, { contactId });
+      if (res.data?.success) {
+        const seqName = sequences.find((s) => s.id === sequenceId)?.name || 'Sequence';
+        setEnrolledStatus((prev) => ({ ...prev, [contactId]: seqName }));
+      }
+    } catch (err: any) {
+      alert(err.message || 'Could not enroll contact in sequence.');
+    } finally {
+      setEnrollingId(null);
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,7 +231,36 @@ export const DiscoveryPage: React.FC = () => {
     setDepartmentFilter('all');
     setVerifiedEmailOnly(false);
     setContactPage(1);
+    setCompaniesError(null);
+    setContactsError(null);
   };
+
+  const renderErrorCard = (title: string, message: string, onRetry: () => void) => (
+    <div className="bg-white rounded-xl border border-red-200 p-10 text-center max-w-lg mx-auto space-y-3" role="alert">
+      <AlertCircle size={32} className="text-red-500 mx-auto" />
+      <div className="space-y-1">
+        <h3 className="text-base font-bold text-red-900">{title}</h3>
+        <p className="text-xs text-red-700">{message}</p>
+      </div>
+      <div className="flex items-center justify-center gap-2">
+        {/auth|token|session|sign\s*in|login|expired|unauthori[sz]ed|401/i.test(message) && (
+          <Link
+            to="/login"
+            className="px-4 py-2 rounded-lg bg-saas-accent text-white text-xs font-semibold hover:bg-teal-700 transition-colors"
+          >
+            Sign In Again
+          </Link>
+        )}
+        <button
+          type="button"
+          onClick={onRetry}
+          className="px-4 py-2 rounded-lg border border-saas-border bg-white text-saas-primary text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+        >
+          Try Again
+        </button>
+      </div>
+    </div>
+  );
 
   const handleRevealContact = async (contactId: string) => {
     setRevealingId(contactId);
@@ -267,9 +345,18 @@ export const DiscoveryPage: React.FC = () => {
           </div>
 
           {/* ACTION TOOLBAR */}
-          <div className="flex items-center gap-2">
-            {discoveryTab === 'companies' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {discoveryTab === 'companies' ? (
               <>
+                {compareIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCompareModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                  >
+                    Compare ({compareIds.length})
+                  </button>
+                )}
                 <div className="flex items-center rounded-lg border border-saas-border p-0.5 bg-white">
                   <button
                     type="button"
@@ -319,6 +406,32 @@ export const DiscoveryPage: React.FC = () => {
                   <span>Excel</span>
                 </button>
               </>
+            ) : (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={async () => {
+                  setExporting(true);
+                  try {
+                    const res = await api.post('/export/contacts?format=CSV', {}, { responseType: 'blob' });
+                    const url = window.URL.createObjectURL(new Blob([res.data]));
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.setAttribute('download', 'viaset_revealed_contacts.csv');
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                  } catch (err: any) {
+                    alert(err.message || 'Sign in to export revealed contacts.');
+                  } finally {
+                    setExporting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-saas-border bg-white hover:bg-slate-50 text-saas-primary text-xs font-semibold shadow-xs cursor-pointer"
+              >
+                <Download size={13} />
+                <span>Export Revealed Contacts CSV</span>
+              </button>
             )}
           </div>
         </div>
@@ -448,6 +561,19 @@ export const DiscoveryPage: React.FC = () => {
                 <option value="UNVERIFIED">Unverified</option>
               </select>
 
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-saas-border bg-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={excludeExisting}
+                  onChange={(e) => {
+                    setExcludeExisting(e.target.checked);
+                    setPage(1);
+                  }}
+                  className="accent-teal-600"
+                />
+                <span className="text-xs text-saas-primary font-medium">Hide Excluded</span>
+              </label>
+
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -541,6 +667,8 @@ export const DiscoveryPage: React.FC = () => {
               <RefreshCw size={24} className="animate-spin text-saas-accent mx-auto mb-2" />
               <p className="text-xs text-saas-secondary">Filtering company intelligence...</p>
             </div>
+          ) : companiesError ? (
+            renderErrorCard('Failed to Load Companies', companiesError, fetchCompanies)
           ) : companies.length > 0 ? (
             viewMode === 'table' ? (
               <div className="bg-white rounded-xl border border-saas-border shadow-xs overflow-hidden">
@@ -548,6 +676,7 @@ export const DiscoveryPage: React.FC = () => {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-saas-bg text-saas-secondary font-semibold border-b border-saas-border">
                       <tr>
+                        <th className="px-3 py-3 w-8">Cmp</th>
                         <th className="px-4 py-3">Company</th>
                         <th className="px-4 py-3">Industry</th>
                         <th className="px-4 py-3">Location</th>
@@ -558,15 +687,47 @@ export const DiscoveryPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-saas-border">
-                      {companies.map((c) => (
+                      {companies.map((c) => {
+                        const checked = compareIds.includes(c.id);
+                        return (
                         <tr
                           key={c.id}
                           onClick={() => setSelectedCompany(c)}
                           className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                         >
+                          <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={!checked && compareIds.length >= 4}
+                              onChange={() =>
+                                setCompareIds((prev) =>
+                                  checked ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                                )
+                              }
+                              className="accent-teal-600 cursor-pointer"
+                              title="Select 2-4 companies to compare"
+                            />
+                          </td>
                           <td className="px-4 py-3">
-                            <div className="font-bold text-saas-primary hover:text-saas-accent transition-colors">
-                              {c.name}
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-saas-primary hover:text-saas-accent transition-colors">
+                                {c.name}
+                              </span>
+                              {c.icpFit && (
+                                <span
+                                  title={c.icpFit.reasons?.join('; ')}
+                                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                                    c.icpFit.grade === 'A'
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : c.icpFit.grade === 'B'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  ICP {c.icpFit.grade}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-saas-secondary truncate max-w-xs">
                               {c.description}
@@ -633,7 +794,8 @@ export const DiscoveryPage: React.FC = () => {
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -646,6 +808,7 @@ export const DiscoveryPage: React.FC = () => {
                     company={company}
                     onViewDetails={(c) => setSelectedCompany(c)}
                     onSaveToggle={(c) => setSelectedCompany(c)}
+                    onFindLookalikes={(c) => setSelectedCompany(c)}
                   />
                 ))}
               </div>
@@ -670,6 +833,8 @@ export const DiscoveryPage: React.FC = () => {
             <RefreshCw size={24} className="animate-spin text-saas-accent mx-auto mb-2" />
             <p className="text-xs text-saas-secondary">Searching decision makers...</p>
           </div>
+        ) : contactsError ? (
+          renderErrorCard('Failed to Load Decision Makers', contactsError, fetchContacts)
         ) : contacts.length > 0 ? (
           <div className="bg-white rounded-xl border border-saas-border shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
@@ -737,10 +902,39 @@ export const DiscoveryPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-right">
                         {contact.isRevealed ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                            <Unlock size={12} />
-                            Revealed
-                          </span>
+                          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                              <Unlock size={12} />
+                              Revealed
+                            </span>
+                            {enrolledStatus[contact.id] ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-teal-50 text-teal-700 border border-teal-200 text-[11px] font-semibold">
+                                Enrolled: {enrolledStatus[contact.id]}
+                              </span>
+                            ) : sequences.length > 0 ? (
+                              <select
+                                aria-label="Add to sequence"
+                                disabled={enrollingId === contact.id}
+                                defaultValue=""
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    handleEnrollInSequence(contact.id, e.target.value);
+                                    e.target.value = '';
+                                  }
+                                }}
+                                className="px-2 py-1 rounded border border-teal-200 bg-teal-50/70 text-teal-800 text-[11px] font-semibold cursor-pointer focus:outline-none focus:ring-1 focus:ring-saas-accent disabled:opacity-50"
+                              >
+                                <option value="" disabled>
+                                  {enrollingId === contact.id ? 'Adding...' : '+ Add to Sequence'}
+                                </option>
+                                {sequences.map((seq) => (
+                                  <option key={seq.id} value={seq.id}>
+                                    {seq.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -864,6 +1058,13 @@ export const DiscoveryPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {showCompareModal && (
+        <CompareCompaniesModal
+          companies={companies.filter((c) => compareIds.includes(c.id))}
+          onClose={() => setShowCompareModal(false)}
+        />
       )}
     </AppLayout>
   );

@@ -5,11 +5,23 @@ import {
   createProposalSchema,
   updateOpportunityStatusSchema,
   updateProposalStatusSchema,
+  opportunityMessageSchema,
 } from '../validators/index.js';
 import { matchingEngine } from '../services/matchingEngine.js';
 import { EmailService } from '../services/emailService.js';
 import { WebhookService } from '../services/webhookService.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { parseJsonArray, toJsonString } from '../lib/json.js';
+
+function formatOpportunity<T extends Record<string, any>>(opp: T) {
+  return {
+    ...opp,
+    requiredServices: parseJsonArray(opp.requiredServices),
+    requiredProducts: parseJsonArray(opp.requiredProducts),
+    certificationsRequired: parseJsonArray(opp.certificationsRequired),
+    preferredCountries: parseJsonArray(opp.preferredCountries),
+  };
+}
 
 export class OpportunityController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -20,7 +32,7 @@ export class OpportunityController {
 
       const where: any = {};
       if (vertical && vertical !== 'all') {
-        where.vertical = { equals: vertical, mode: 'insensitive' };
+        where.vertical = { contains: vertical };
       }
       if (status && status !== 'ALL') {
         where.status = status;
@@ -28,10 +40,10 @@ export class OpportunityController {
       if (q && q.trim()) {
         const term = q.trim();
         where.OR = [
-          { title: { contains: term, mode: 'insensitive' } },
-          { rfqNumber: { contains: term, mode: 'insensitive' } },
-          { summary: { contains: term, mode: 'insensitive' } },
-          { targetGeometry: { contains: term, mode: 'insensitive' } },
+          { title: { contains: term } },
+          { rfqNumber: { contains: term } },
+          { summary: { contains: term } },
+          { targetGeometry: { contains: term } },
         ];
       }
 
@@ -45,7 +57,7 @@ export class OpportunityController {
         },
       });
 
-      res.json({ success: true, data: opportunities });
+      res.json({ success: true, data: opportunities.map(formatOpportunity) });
     } catch (err) {
       next(err);
     }
@@ -87,13 +99,18 @@ export class OpportunityController {
         : [];
 
       // Auto-match recommended suppliers via TransparentMatchingEngine
+      const reqServices = parseJsonArray(opportunity.requiredServices);
+      const reqProducts = parseJsonArray(opportunity.requiredProducts);
+      const reqCountries = parseJsonArray(opportunity.preferredCountries);
+      const reqCerts = parseJsonArray(opportunity.certificationsRequired);
+
       const matchReq = {
         targetCapabilities: opportunity.targetGeometry ? [opportunity.targetGeometry] : [],
-        targetServices: opportunity.requiredServices || [],
-        targetProducts: opportunity.requiredProducts || [],
+        targetServices: reqServices,
+        targetProducts: reqProducts,
         preferredIndustries: opportunity.vertical ? [opportunity.vertical] : [],
-        preferredCountries: opportunity.preferredCountries || [],
-        requiredCertifications: opportunity.certificationsRequired || [],
+        preferredCountries: reqCountries,
+        requiredCertifications: reqCerts,
       };
 
       const candidateWhere = matchingEngine.buildCandidateWhere(matchReq);
@@ -131,7 +148,7 @@ export class OpportunityController {
       res.json({
         success: true,
         data: {
-          ...opportunity,
+          ...formatOpportunity(opportunity),
           proposals: visibleProposals,
           totalProposals: opportunity.proposals.length,
           matchedSuppliers,
@@ -160,10 +177,10 @@ export class OpportunityController {
           vertical: data.vertical,
           buyerType: data.buyerType,
           targetGeometry: data.targetGeometry,
-          requiredServices: data.requiredServices,
-          requiredProducts: data.requiredProducts,
-          certificationsRequired: data.certificationsRequired,
-          preferredCountries: data.preferredCountries,
+          requiredServices: toJsonString(data.requiredServices, '[]'),
+          requiredProducts: toJsonString(data.requiredProducts, '[]'),
+          certificationsRequired: toJsonString(data.certificationsRequired, '[]'),
+          preferredCountries: toJsonString(data.preferredCountries, '[]'),
           volumeRequirement: data.volumeRequirement,
           budgetRange: data.budgetRange || null,
           deadline: data.deadline ? new Date(data.deadline) : null,
@@ -186,7 +203,7 @@ export class OpportunityController {
           action: 'RFQ_CREATED',
           entityType: 'Opportunity',
           entityId: created.id,
-          details: { rfqNumber: created.rfqNumber, title: created.title },
+          details: toJsonString({ rfqNumber: created.rfqNumber, title: created.title }, '{}'),
         },
       });
 
@@ -200,7 +217,7 @@ export class OpportunityController {
       res.status(201).json({
         success: true,
         message: 'RFQ published to the VIASET sourcing marketplace.',
-        data: created,
+        data: formatOpportunity(created),
       });
     } catch (err) {
       next(err);
@@ -331,6 +348,90 @@ export class OpportunityController {
       });
 
       res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async listProposalMessages(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id, proposalId } = req.params;
+      const proposal = await prisma.opportunityProposal.findUnique({
+        where: { id: proposalId },
+        include: { opportunity: { select: { id: true, organizationId: true } } },
+      });
+
+      if (!proposal || proposal.opportunityId !== id) {
+        res.status(404).json({ success: false, message: 'Proposal not found.' });
+        return;
+      }
+
+      const isAllowed =
+        req.user?.role === 'ADMIN' ||
+        req.user?.organizationId === proposal.organizationId ||
+        req.user?.organizationId === proposal.opportunity.organizationId;
+
+      if (!isAllowed) {
+        res.status(403).json({ success: false, message: 'Access restricted to RFQ buyer or responding supplier.' });
+        return;
+      }
+
+      const messages = await prisma.opportunityMessage.findMany({
+        where: { opportunityProposalId: proposalId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          sender: { select: { id: true, fullName: true, email: true } },
+        },
+      });
+
+      res.json({ success: true, data: messages });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async postProposalMessage(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization membership required.' });
+        return;
+      }
+      const { id, proposalId } = req.params;
+      const { body } = opportunityMessageSchema.parse(req.body);
+
+      const proposal = await prisma.opportunityProposal.findUnique({
+        where: { id: proposalId },
+        include: { opportunity: { select: { id: true, organizationId: true, rfqNumber: true } } },
+      });
+
+      if (!proposal || proposal.opportunityId !== id) {
+        res.status(404).json({ success: false, message: 'Proposal not found.' });
+        return;
+      }
+
+      const isAllowed =
+        req.user.role === 'ADMIN' ||
+        req.user.organizationId === proposal.organizationId ||
+        req.user.organizationId === proposal.opportunity.organizationId;
+
+      if (!isAllowed) {
+        res.status(403).json({ success: false, message: 'Access restricted to RFQ participants.' });
+        return;
+      }
+
+      const msg = await prisma.opportunityMessage.create({
+        data: {
+          opportunityProposalId: proposalId,
+          organizationId: req.user.organizationId,
+          senderUserId: req.user.userId,
+          body,
+        },
+        include: {
+          sender: { select: { id: true, fullName: true, email: true } },
+        },
+      });
+
+      res.status(201).json({ success: true, data: msg });
     } catch (err) {
       next(err);
     }

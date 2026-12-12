@@ -28,15 +28,17 @@ const COLORS = ['#0F8B8D', '#0284c7', '#6366f1', '#8b5cf6', '#ec4899', '#f59e0b'
 export const AnalyticsPage: React.FC = () => {
   const [data, setData] = useState<any | null>(null);
   const [usage, setUsage] = useState<any | null>(null);
+  const [roi, setRoi] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [overviewRes, usageRes] = await Promise.allSettled([
+    const [overviewRes, usageRes, roiRes] = await Promise.allSettled([
       api.get('/analytics/overview'),
       api.get('/analytics/usage'),
+      api.get('/analytics/roi'),
     ]);
 
     if (overviewRes.status === 'fulfilled' && overviewRes.value.data?.success) {
@@ -48,6 +50,9 @@ export const AnalyticsPage: React.FC = () => {
 
     if (usageRes.status === 'fulfilled' && usageRes.value.data?.success) {
       setUsage(usageRes.value.data.data);
+    }
+    if (roiRes.status === 'fulfilled' && roiRes.value.data?.success) {
+      setRoi(roiRes.value.data.data);
     }
 
     setLoading(false);
@@ -71,28 +76,28 @@ export const AnalyticsPage: React.FC = () => {
 
   const normalizedUsage = usage
     ? {
-        plan: usage.planCode || usage.plan || 'BASIC',
-        metrics: [
-          {
-            label: 'Monthly Searches',
-            used: usage.currentMonth?.searchesUsed ?? usage.searches?.used ?? 0,
-            limit: usage.limits?.maxMonthlySearches ?? usage.searches?.limit ?? 50,
-            barColor: 'bg-saas-accent',
-          },
-          {
-            label: 'Saved Companies',
-            used: usage.currentMonth?.savedCompaniesCount ?? usage.savedCompanies?.used ?? 0,
-            limit: usage.limits?.maxSavedCompanies ?? usage.savedCompanies?.limit ?? 25,
-            barColor: 'bg-indigo-600',
-          },
-          {
-            label: 'Data Exports',
-            used: usage.currentMonth?.exportsUsed ?? usage.exports?.used ?? 0,
-            limit: usage.limits?.maxMonthlyExports ?? usage.exports?.limit ?? 5,
-            barColor: 'bg-emerald-600',
-          },
-        ],
-      }
+      plan: usage.planCode || usage.plan || 'BASIC',
+      metrics: [
+        {
+          label: 'Monthly Searches',
+          used: usage.currentMonth?.searchesUsed ?? usage.searches?.used ?? 0,
+          limit: usage.limits?.maxMonthlySearches ?? usage.searches?.limit ?? 50,
+          barColor: 'bg-saas-accent',
+        },
+        {
+          label: 'Saved Companies',
+          used: usage.currentMonth?.savedCompaniesCount ?? usage.savedCompanies?.used ?? 0,
+          limit: usage.limits?.maxSavedCompanies ?? usage.savedCompanies?.limit ?? 25,
+          barColor: 'bg-indigo-600',
+        },
+        {
+          label: 'Data Exports',
+          used: usage.currentMonth?.exportsUsed ?? usage.exports?.used ?? 0,
+          limit: usage.limits?.maxMonthlyExports ?? usage.exports?.limit ?? 5,
+          barColor: 'bg-emerald-600',
+        },
+      ],
+    }
     : null;
 
   return (
@@ -293,7 +298,80 @@ export const AnalyticsPage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* OUTREACH & PIPELINE ROI FUNNEL */}
+            {roi && (
+              <div className="space-y-6">
+                <div className="bg-white p-6 rounded-xl border border-saas-border shadow-xs space-y-4">
+                  <div className="border-b border-saas-border pb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-xs font-bold text-saas-primary uppercase tracking-wide">
+                        Outreach &amp; Pipeline ROI Funnel
+                      </h2>
+                      <p className="text-xs text-saas-secondary">
+                        Organization conversion funnel, sequence engagement, and credit efficiency
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-xs font-mono">
+                      <span className="px-2.5 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                        Reply Rate: {roi.sequenceEngagement.replyRatePct}%
+                      </span>
+                      <span className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                        Open Rate: {roi.sequenceEngagement.openRatePct}%
+                      </span>
+                      <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                        Reveals: {roi.creditsEfficiency.totalReveals} (Refunded: {roi.creditsEfficiency.refundedReveals})
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                    {roi.pipelineFunnel.map((st: any) => (
+                      <div key={st.stage} className="p-3 rounded-lg bg-saas-bg border border-saas-border text-center">
+                        <div className="text-lg font-bold font-mono text-saas-primary">{st.count}</div>
+                        <div className="text-[10px] font-mono text-saas-secondary truncate">{st.stage}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {roi.teamBreakdown?.length > 0 && (
+                  <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
+                    <div className="px-5 py-3 border-b border-saas-border bg-saas-bg text-xs font-bold text-saas-primary uppercase tracking-wider">
+                      Team Activity &amp; Conversion Breakdown
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-saas-border text-xs">
+                        <thead className="bg-slate-50 text-saas-secondary">
+                          <tr>
+                            <th className="px-4 py-2.5 text-left">Team Member</th>
+                            <th className="px-4 py-2.5 text-left">Role</th>
+                            <th className="px-4 py-2.5 text-right">Reveals</th>
+                            <th className="px-4 py-2.5 text-right">Saved Leads</th>
+                            <th className="px-4 py-2.5 text-right">Notes Logged</th>
+                            <th className="px-4 py-2.5 text-right">CRM Pushes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-saas-border">
+                          {roi.teamBreakdown.map((tm: any) => (
+                            <tr key={tm.userId}>
+                              <td className="px-4 py-2.5 font-semibold text-saas-primary">{tm.fullName}</td>
+                              <td className="px-4 py-2.5 font-mono text-[11px] text-saas-secondary">{tm.role}</td>
+                              <td className="px-4 py-2.5 text-right font-mono">{tm.reveals}</td>
+                              <td className="px-4 py-2.5 text-right font-mono">{tm.saves}</td>
+                              <td className="px-4 py-2.5 text-right font-mono">{tm.notes}</td>
+                              <td className="px-4 py-2.5 text-right font-mono">{tm.crmPushes}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </>
+
         )}
       </div>
     </AppLayout>

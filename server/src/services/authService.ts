@@ -112,6 +112,7 @@ export class AuthService {
         fullName: true,
         role: true,
         emailVerified: true,
+        bookingLink: true,
         createdAt: true,
         organizationId: true,
         organization: {
@@ -135,16 +136,20 @@ export class AuthService {
     return user;
   }
 
-  static async updateProfile(userId: string, data: { fullName: string }) {
+  static async updateProfile(userId: string, data: { fullName: string; bookingLink?: string }) {
     const updated = await prisma.user.update({
       where: { id: userId },
-      data: { fullName: data.fullName.trim() },
+      data: {
+        fullName: data.fullName.trim(),
+        ...(data.bookingLink !== undefined ? { bookingLink: data.bookingLink.trim() || null } : {}),
+      },
       select: {
         id: true,
         email: true,
         fullName: true,
         role: true,
         emailVerified: true,
+        bookingLink: true,
         createdAt: true,
         organizationId: true,
         organization: {

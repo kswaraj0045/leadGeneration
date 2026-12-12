@@ -35,6 +35,7 @@ export const AdminPage: React.FC = () => {
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [upgradeRequests, setUpgradeRequests] = useState<any[]>([]);
   const [claims, setClaims] = useState<any[]>([]);
+  const [qualityReports, setQualityReports] = useState<any[]>([]);
   const [importJobs, setImportJobs] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,13 +50,14 @@ export const AdminPage: React.FC = () => {
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const [statsRes, compRes, usersRes, orgsRes, upgradeRes, claimsRes, importsRes, auditRes] = await Promise.all([
+      const [statsRes, compRes, usersRes, orgsRes, upgradeRes, claimsRes, reportsRes, importsRes, auditRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/companies?limit=100'),
         api.get('/admin/users'),
         api.get('/admin/organizations'),
         api.get('/admin/upgrade-requests'),
         api.get('/admin/claims'),
+        api.get('/admin/quality-reports'),
         api.get('/admin/imports'),
         api.get('/admin/audit-logs'),
       ]);
@@ -66,6 +68,7 @@ export const AdminPage: React.FC = () => {
       if (orgsRes.data?.success) setOrgs(orgsRes.data.data);
       if (upgradeRes.data?.success) setUpgradeRequests(upgradeRes.data.data);
       if (claimsRes.data?.success) setClaims(claimsRes.data.data);
+      if (reportsRes.data?.success) setQualityReports(reportsRes.data.data);
       if (importsRes.data?.success) setImportJobs(importsRes.data.data);
       if (auditRes.data?.success) setAuditLogs(auditRes.data.data);
     } catch (err) {
@@ -292,6 +295,60 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
         {/* TAB 1: COMPANY VERIFICATION MATRIX */}
         {activeTab === 'companies' && (
           <div className="space-y-6">
+            {qualityReports.filter((r) => r.status === 'OPEN').length > 0 && (
+              <div className="bg-white rounded-xl border border-amber-200 overflow-hidden shadow-xs">
+                <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200 flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-900">
+                    Contact Data Quality Reports ({qualityReports.filter((r) => r.status === 'OPEN').length} open)
+                  </span>
+                </div>
+                <div className="divide-y divide-saas-border text-xs">
+                  {qualityReports
+                    .filter((r) => r.status === 'OPEN')
+                    .map((rep) => (
+                      <div key={rep.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-saas-primary">
+                            {rep.contact?.fullName} ({rep.contact?.company?.name}) — {rep.reason}
+                          </div>
+                          <div className="text-saas-secondary mt-0.5 flex flex-wrap items-center gap-2">
+                            <span className="font-mono">{rep.contact?.workEmail}</span>
+                            <span>• Reported by {rep.organization?.name}</span>
+                            {rep.refundIssued && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">
+                                Auto-Refunded 1 Credit
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.patch(`/admin/quality-reports/${rep.id}`, { status: 'RESOLVED', suppressContact: true });
+                              fetchAdminData();
+                            }}
+                            className="px-3 py-1 rounded bg-saas-primary hover:bg-slate-800 text-white font-semibold text-[11px] cursor-pointer"
+                          >
+                            Suppress &amp; Resolve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.patch(`/admin/quality-reports/${rep.id}`, { status: 'DISMISSED' });
+                              fetchAdminData();
+                            }}
+                            className="px-3 py-1 rounded border border-saas-border text-saas-secondary hover:bg-slate-50 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
             {claims.filter((c) => c.status === 'PENDING_REVIEW' || c.status === 'PENDING_EMAIL').length > 0 && (
               <div className="bg-white rounded-xl border border-teal-200 overflow-hidden shadow-xs">
                 <div className="px-4 py-3 bg-teal-50/70 border-b border-teal-200 flex items-center justify-between">

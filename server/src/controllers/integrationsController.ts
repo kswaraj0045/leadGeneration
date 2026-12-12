@@ -12,6 +12,7 @@ import {
   pushCrmSchema,
 } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { parseJsonArray, toJsonString } from '../lib/json.js';
 
 export class IntegrationsController {
   // === WEBHOOK ENDPOINTS ===
@@ -81,11 +82,12 @@ export class IntegrationsController {
         return;
       }
 
+      const eventsList = parseJsonArray(ep.events);
       const delivery = await prisma.webhookDelivery.create({
         data: {
           webhookEndpointId: ep.id,
-          eventType: ep.events[0] || 'lead.saved',
-          payload: { test: true, organizationId: req.user.organizationId, triggeredBy: req.user.email },
+          eventType: eventsList[0] || 'lead.saved',
+          payload: toJsonString({ test: true, organizationId: req.user.organizationId, triggeredBy: req.user.email }, '{}'),
           status: 'PENDING',
         },
       });
@@ -120,7 +122,10 @@ export class IntegrationsController {
           createdAt: true,
         },
       });
-      res.json({ success: true, data: keys });
+      res.json({
+        success: true,
+        data: keys.map((k) => ({ ...k, scopes: parseJsonArray(k.scopes) })),
+      });
     } catch (err) {
       next(err);
     }
@@ -144,7 +149,7 @@ export class IntegrationsController {
           name,
           keyPrefix,
           keyHash,
-          scopes,
+          scopes: toJsonString(scopes, '[]'),
         },
         select: {
           id: true,
@@ -163,14 +168,14 @@ export class IntegrationsController {
           action: 'API_KEY_CREATED',
           entityType: 'ApiKey',
           entityId: apiKey.id,
-          details: { name, scopes },
+          details: toJsonString({ name, scopes }, '{}'),
         },
       });
 
       res.status(201).json({
         success: true,
         message: 'API key generated. Copy the secret key now; it is only shown once.',
-        data: { apiKey, rawKey },
+        data: { apiKey: { ...apiKey, scopes: parseJsonArray(apiKey.scopes) }, rawKey },
       });
     } catch (err) {
       next(err);

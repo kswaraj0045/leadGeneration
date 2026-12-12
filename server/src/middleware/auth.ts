@@ -4,6 +4,7 @@ import prisma from '../lib/prisma.js';
 import { config } from '../config/index.js';
 import { CryptoService } from '../services/cryptoService.js';
 import { AuthenticatedRequest, AuthUserPayload } from '../types/index.js';
+import { parseJsonArray } from '../lib/json.js';
 
 async function resolveApiKeyUser(rawKey: string): Promise<AuthUserPayload | null> {
   const keyHash = CryptoService.hashApiKey(rawKey.trim());
@@ -30,7 +31,7 @@ async function resolveApiKeyUser(rawKey: string): Promise<AuthUserPayload | null
     email: `apikey+${apiKey.id}@viaset.local`,
     role: 'COMPANY_USER',
     organizationId: apiKey.organizationId,
-    apiKeyScopes: apiKey.scopes,
+    apiKeyScopes: parseJsonArray(apiKey.scopes),
   };
 }
 
@@ -82,7 +83,21 @@ export const authenticateToken = async (req: AuthenticatedRequest, res: Response
   }
 };
 
-export const optionalAuthenticateToken = (req: AuthenticatedRequest, _res: Response, next: NextFunction): void => {
+export const optionalAuthenticateToken = async (req: AuthenticatedRequest, _res: Response, next: NextFunction): Promise<void> => {
+  const apiKeyHeader = req.headers['x-api-key'];
+  if (typeof apiKeyHeader === 'string' && apiKeyHeader.trim().length > 0) {
+    try {
+      const apiKeyUser = await resolveApiKeyUser(apiKeyHeader);
+      if (apiKeyUser) {
+        req.user = apiKeyUser;
+      }
+    } catch {
+      // Ignore optional API key error
+    }
+    next();
+    return;
+  }
+
   let token = req.cookies?.viaset_token;
 
   if (!token && req.headers.authorization?.startsWith('Bearer ')) {

@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js';
 import { SUBSCRIPTION_PLANS } from '../config/index.js';
 import { getCurrentYearMonth } from '../middleware/usage.js';
+import { toJsonString } from '../lib/json.js';
 
 export interface BillingCheckoutInput {
   organizationId: string;
@@ -164,12 +165,12 @@ export class CreditService {
           action: 'CREDITS_GRANTED',
           entityType: 'Organization',
           entityId: params.organizationId,
-          details: {
+          details: toJsonString({
             amount: params.amount,
             creditType,
             balanceAfter: org.bonusRevealCredits,
             notes: params.notes,
-          },
+          }, '{}'),
         },
       });
 

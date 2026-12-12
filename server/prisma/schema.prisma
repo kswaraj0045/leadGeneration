@@ -1,5 +1,5 @@
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -14,6 +14,7 @@ model User {
   fullName        String
   role            String         @default("COMPANY_USER") // ADMIN, COMPANY_ADMIN, COMPANY_USER
   emailVerified   Boolean        @default(false)
+  bookingLink     String?
   organizationId  String?
   organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   savedCompanies  SavedCompany[] @relation("SavedLeadCreator")
@@ -27,6 +28,10 @@ model User {
   sentTeamInvites      TeamInvite[]        @relation("TeamInviter")
   claimRequests        CompanyClaimRequest[] @relation("ClaimRequester")
   authTokens           AuthToken[]
+  createdSequences     OutreachSequence[]
+  qualityReports       DataQualityReport[]
+  sharedShortlists     SharedShortlist[]
+  sentOpportunityMsgs  OpportunityMessage[]
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -59,6 +64,13 @@ model Organization {
   proposals          OpportunityProposal[]
   teamInvites        TeamInvite[]
   claimRequests      CompanyClaimRequest[]
+  icpProfiles        IcpProfile[]
+  excludedCompanies  ExcludedCompany[]
+  outreachSequences  OutreachSequence[]
+  sequenceEnrollments SequenceEnrollment[]
+  companyWatches     CompanyWatch[]
+  qualityReports     DataQualityReport[]
+  sharedShortlists   SharedShortlist[]
   auditLogs          AuditLog[]
   createdAt       DateTime                  @default(now())
   updatedAt       DateTime                  @updatedAt
@@ -122,6 +134,8 @@ model Company {
   savedIn            SavedCompany[]
   proposals          OpportunityProposal[]
   claimRequests      CompanyClaimRequest[]
+  excludedByOrgs     ExcludedCompany[]
+  watchedByOrgs      CompanyWatch[]
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
 
@@ -247,6 +261,8 @@ model Contact {
   dataSource     String          @default("Public Corporate Profile")
   isSuppressed   Boolean         @default(false)
   reveals        ContactReveal[]
+  enrollments    SequenceEnrollment[]
+  qualityReports DataQualityReport[]
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -266,6 +282,8 @@ model ContactReveal {
   contactId      String
   contact        Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
   creditsCharged Int          @default(1)
+  refunded       Boolean      @default(false)
+  refundedAt     DateTime?
   createdAt      DateTime     @default(now())
 
   @@unique([organizationId, contactId])
@@ -298,7 +316,7 @@ model LeadActivity {
   user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   activityType   String       // SAVED, STAGE_CHANGED, ASSIGNED, NOTE_ADDED, CONTACT_REVEALED, EXPORTED, OUTREACH_DRAFTED, CRM_PUSHED
   description    String
-  metadata       Json?
+  metadata       String?
   createdAt      DateTime     @default(now())
 
   @@index([savedCompanyId])
@@ -312,7 +330,7 @@ model SavedSearch {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   name           String
-  queryParams    Json         // JSON of query filters
+  queryParams    String         @default("{}") // JSON of query filters
   alertFrequency String       @default("NONE") // NONE, DAILY, WEEKLY
   lastRunAt      DateTime?
   createdAt      DateTime     @default(now())
@@ -328,7 +346,7 @@ model SearchHistory {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   queryText      String?
-  filters        Json?
+  filters        String?
   resultCount    Int          @default(0)
   createdAt      DateTime     @default(now())
 
@@ -422,7 +440,7 @@ model AuditLog {
   action         String       // e.g. COMPANY_VERIFY, DATA_IMPORT, ORG_UPDATE, PLAN_CHANGE
   entityType     String       // e.g. Company, Organization, User, DataImport
   entityId       String?
-  details        Json?
+  details        String?
   ipAddress      String?
   createdAt      DateTime     @default(now())
 
@@ -439,10 +457,10 @@ model Opportunity {
   vertical               String
   buyerType              String                @default("OEM / System Integrator")
   targetGeometry         String
-  requiredServices       String[]
-  requiredProducts       String[]
-  certificationsRequired String[]
-  preferredCountries     String[]
+  requiredServices       String                @default("[]")
+  requiredProducts       String                @default("[]")
+  certificationsRequired String                @default("[]")
+  preferredCountries     String                @default("[]")
   volumeRequirement      String
   budgetRange            String?
   deadline               DateTime?
@@ -475,6 +493,7 @@ model OpportunityProposal {
   estimatedLeadTime String?
   quotedUnitPrice   String?
   status            String       @default("SUBMITTED") // SUBMITTED, SHORTLISTED, ACCEPTED, DECLINED
+  messages          OpportunityMessage[]
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -555,7 +574,7 @@ model WebhookEndpoint {
   url             String
   description     String?
   secretEncrypted String
-  events          String[]          // lead.saved, contact.revealed, rfq.matched
+  events          String            @default("[]") // JSON array: lead.saved, contact.revealed, rfq.matched
   isActive        Boolean           @default(true)
   deliveries      WebhookDelivery[]
   createdAt       DateTime          @default(now())
@@ -569,7 +588,7 @@ model WebhookDelivery {
   webhookEndpointId String
   webhookEndpoint   WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
   eventType         String
-  payload           Json
+  payload           String
   status            String          @default("PENDING") // PENDING, DELIVERED, FAILED
   attemptCount      Int             @default(0)
   responseStatus    Int?
@@ -590,7 +609,7 @@ model ApiKey {
   name            String
   keyPrefix       String
   keyHash         String       @unique
-  scopes          String[]
+  scopes          String       @default("[]")
   lastUsedAt      DateTime?
   revokedAt       DateTime?
   createdAt       DateTime     @default(now())
@@ -607,7 +626,7 @@ model CrmIntegration {
   accessTokenEncrypted  String?
   refreshTokenEncrypted String?
   portalId              String?
-  fieldMapping          Json
+  fieldMapping          String       @default("{}")
   isConnected           Boolean      @default(false)
   lastSyncedAt          DateTime?
   createdAt             DateTime     @default(now())
@@ -629,4 +648,177 @@ model AuthToken {
 
   @@index([userId])
   @@index([tokenType])
+}
+
+model IcpProfile {
+  id                     String       @id @default(cuid())
+  organizationId         String
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                   String
+  isActive               Boolean      @default(true)
+  targetIndustries       String       @default("[]")
+  targetCategories       String       @default("[]")
+  targetCountries        String       @default("[]")
+  employeeRanges         String       @default("[]")
+  requiredCapabilities   String       @default("[]")
+  requiredCertifications String       @default("[]")
+  targetSeniorities      String       @default("[]")
+  targetDepartments      String       @default("[]")
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([isActive])
+}
+
+model ExcludedCompany {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  companyId       String?
+  company         Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  domain          String?
+  companyName     String?
+  reason          String?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([domain])
+  @@index([companyId])
+}
+
+model OutreachSequence {
+  id              String               @id @default(cuid())
+  organizationId  String
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdBy       User                 @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  isActive        Boolean              @default(true)
+  steps           SequenceStep[]
+  enrollments     SequenceEnrollment[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([organizationId])
+}
+
+model SequenceStep {
+  id              String           @id @default(cuid())
+  sequenceId      String
+  sequence        OutreachSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  stepOrder       Int
+  delayDays       Int              @default(0)
+  subjectTemplate String
+  bodyTemplate    String
+  createdAt       DateTime         @default(now())
+
+  @@unique([sequenceId, stepOrder])
+  @@index([sequenceId])
+}
+
+model SequenceEnrollment {
+  id              String           @id @default(cuid())
+  sequenceId      String
+  sequence        OutreachSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  enrolledByUserId String?
+  status          String           @default("ACTIVE") // ACTIVE, REPLIED, COMPLETED, PAUSED, BOUNCED
+  currentStep     Int              @default(0)
+  nextSendAt      DateTime         @default(now())
+  lastSentAt      DateTime?
+  repliedAt       DateTime?
+  events          OutreachEvent[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([sequenceId, contactId])
+  @@index([organizationId])
+  @@index([status, nextSendAt])
+}
+
+model OutreachEvent {
+  id           String             @id @default(cuid())
+  enrollmentId String
+  enrollment   SequenceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  stepOrder    Int
+  eventType    String             // SENT, OPENED, CLICKED, REPLIED, BOUNCED
+  metadata     String?
+  createdAt    DateTime           @default(now())
+
+  @@index([enrollmentId])
+  @@index([eventType])
+}
+
+model CompanyWatch {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  companyId      String
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId         String?
+  lastCheckedAt  DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, companyId])
+  @@index([organizationId])
+  @@index([companyId])
+}
+
+model DataQualityReport {
+  id               String       @id @default(cuid())
+  contactId        String
+  contact          Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportedByUserId String
+  reportedBy       User         @relation(fields: [reportedByUserId], references: [id], onDelete: Cascade)
+  reason           String       // EMAIL_BOUNCED, LEFT_COMPANY, WRONG_TITLE, INCORRECT_PHONE
+  notes            String?
+  status           String       @default("OPEN") // OPEN, RESOLVED, DISMISSED
+  refundIssued     Boolean      @default(false)
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  createdAt        DateTime     @default(now())
+
+  @@index([contactId])
+  @@index([organizationId])
+  @@index([status])
+}
+
+model SharedShortlist {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdBy       User         @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  token           String       @unique
+  title           String
+  notes           String?
+  companyIds      String       @default("[]")
+  expiresAt       DateTime?
+  viewCount       Int          @default(0)
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([token])
+}
+
+model OpportunityMessage {
+  id                    String              @id @default(cuid())
+  opportunityProposalId String
+  opportunityProposal   OpportunityProposal @relation(fields: [opportunityProposalId], references: [id], onDelete: Cascade)
+  organizationId        String
+  senderUserId          String
+  sender                User                @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+  body                  String
+  createdAt             DateTime            @default(now())
+
+  @@index([opportunityProposalId])
+  @@index([createdAt])
 }

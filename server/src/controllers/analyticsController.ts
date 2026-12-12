@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { SUBSCRIPTION_PLANS } from '../config/index.js';
 import { CreditService, activeBillingProvider } from '../services/billingService.js';
+import { toJsonString } from '../lib/json.js';
 import { upgradeRequestSchema } from '../validators/index.js';
 
 export class AnalyticsController {
@@ -229,11 +230,11 @@ export class AnalyticsController {
             action: 'PLAN_UPGRADE_REQUESTED',
             entityType: 'PlanUpgradeRequest',
             entityId: reqRecord.id,
-            details: {
+            details: toJsonString({
               orgName: org.name,
               currentPlan: org.planCode,
               requestedPlan: parsed.requestedPlanCode,
-            },
+            }, '{}'),
           },
         });
 
@@ -264,6 +265,110 @@ export class AnalyticsController {
       }
       const data = await CreditService.getOrgEntitlements(req.user.organizationId);
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getRoiFunnel(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.organizationId) {
+        res.status(400).json({ success: false, message: 'Organization required' });
+        return;
+      }
+
+      const orgId = req.user.organizationId;
+
+      const [savedCompanies, enrollments, events, members, reveals, activities, creditEntries, org] =
+        await Promise.all([
+          prisma.savedCompany.findMany({
+            where: { organizationId: orgId },
+            select: { status: true, userId: true, ownerUserId: true },
+          }),
+          prisma.sequenceEnrollment.findMany({
+            where: { organizationId: orgId },
+            select: { status: true },
+          }),
+          prisma.outreachEvent.findMany({
+            where: { enrollment: { organizationId: orgId } },
+            select: { eventType: true },
+          }),
+          prisma.user.findMany({
+            where: { organizationId: orgId },
+            select: { id: true, fullName: true, email: true, role: true },
+          }),
+          prisma.contactReveal.findMany({
+            where: { organizationId: orgId },
+            select: { userId: true, refunded: true, creditsCharged: true },
+          }),
+          prisma.leadActivity.findMany({
+            where: { savedCompany: { organizationId: orgId } },
+            select: { userId: true, activityType: true },
+          }),
+          prisma.creditLedger.findMany({
+            where: { organizationId: orgId },
+            select: { delta: true, reason: true },
+          }),
+          prisma.organization.findUnique({
+            where: { id: orgId },
+            select: { bonusRevealCredits: true, planCode: true },
+          }),
+        ]);
+
+      const stageOrder = ['IDENTIFIED', 'EVALUATING', 'CONTACTED', 'APPROVED', 'PARTNER', 'SUPPLIER', 'DISQUALIFIED', 'ARCHIVED'];
+      const pipelineFunnel = stageOrder.map((stage) => ({
+        stage,
+        count: savedCompanies.filter((s) => s.status === stage).length,
+      }));
+
+      const sentEvents = events.filter((e) => e.eventType === 'SENT').length;
+      const openedEvents = events.filter((e) => e.eventType === 'OPENED').length;
+      const clickedEvents = events.filter((e) => e.eventType === 'CLICKED').length;
+      const repliedEvents = events.filter((e) => e.eventType === 'REPLIED').length;
+      const enrolledTotal = enrollments.length;
+      const repliedEnrollments = enrollments.filter((e) => e.status === 'REPLIED').length;
+
+      const sequenceEngagement = {
+        enrolled: enrolledTotal,
+        active: enrollments.filter((e) => e.status === 'ACTIVE').length,
+        replied: repliedEnrollments,
+        completed: enrollments.filter((e) => e.status === 'COMPLETED').length,
+        sent: sentEvents,
+        opened: openedEvents,
+        clicked: clickedEvents,
+        repliedEvents,
+        replyRatePct: enrolledTotal > 0 ? Math.round((repliedEnrollments / enrolledTotal) * 100) : 0,
+        openRatePct: sentEvents > 0 ? Math.round((openedEvents / sentEvents) * 100) : 0,
+      };
+
+      const teamBreakdown = members.map((m) => ({
+        userId: m.id,
+        fullName: m.fullName,
+        email: m.email,
+        role: m.role,
+        reveals: reveals.filter((r) => r.userId === m.id).length,
+        saves: savedCompanies.filter((s) => s.userId === m.id || s.ownerUserId === m.id).length,
+        notes: activities.filter((a) => a.userId === m.id && a.activityType === 'NOTE_ADDED').length,
+        crmPushes: activities.filter((a) => a.userId === m.id && a.activityType === 'CRM_PUSHED').length,
+      }));
+
+      const creditsEfficiency = {
+        totalReveals: reveals.length,
+        refundedReveals: reveals.filter((r) => r.refunded).length,
+        grantedBonusCredits: creditEntries.filter((c) => c.delta > 0).reduce((acc, c) => acc + c.delta, 0),
+        spentCredits: Math.abs(creditEntries.filter((c) => c.delta < 0).reduce((acc, c) => acc + c.delta, 0)),
+        currentBonusBalance: org?.bonusRevealCredits || 0,
+      };
+
+      res.json({
+        success: true,
+        data: {
+          pipelineFunnel,
+          sequenceEngagement,
+          teamBreakdown,
+          creditsEfficiency,
+        },
+      });
     } catch (err) {
       next(err);
     }

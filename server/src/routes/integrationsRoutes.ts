@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { IntegrationsController } from '../controllers/integrationsController.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { requireRole } from '../middleware/rbac.js';
+import { requireRole, requireScope } from '../middleware/rbac.js';
 
 const router = Router();
 
-router.use(authenticateToken);
+router.use(authenticateToken, requireScope('integrations:write'));
 
 // Webhooks
 router.get('/webhooks', IntegrationsController.listWebhooks);

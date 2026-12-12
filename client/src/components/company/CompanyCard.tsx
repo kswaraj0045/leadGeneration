@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, MapPin, Globe, Bookmark, ExternalLink, Cpu, CheckCircle2, ChevronRight, Layers, Award } from 'lucide-react';
+import { MapPin, Bookmark, Cpu, Award, Sparkles, Eye, ChevronRight } from 'lucide-react';
 import { Company } from '../../types';
 import { VerificationBadge, StageBadge } from '../common/Badge';
 
@@ -7,11 +7,21 @@ interface CompanyCardProps {
   company: Company;
   onViewDetails: (company: Company) => void;
   onSaveToggle?: (company: Company) => void;
+  onFindLookalikes?: (company: Company) => void;
+  onWatchToggle?: (company: Company) => void;
 }
 
-export const CompanyCard: React.FC<CompanyCardProps> = ({ company, onViewDetails, onSaveToggle }) => {
+export const CompanyCard: React.FC<CompanyCardProps> = ({
+  company,
+  onViewDetails,
+  onSaveToggle,
+  onFindLookalikes,
+  onWatchToggle,
+}) => {
   const isSaved = (company as any).isSaved;
   const savedStatus = (company as any).savedStatus;
+  const icpFit = company.icpFit;
+  const isWatched = company.isWatched;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md hover:border-teal-500/50 transition-all flex flex-col justify-between p-5 group">
@@ -25,6 +35,20 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({ company, onViewDetails
             <span className="text-[11px] text-slate-500 font-mono px-1.5 py-0.5 rounded bg-slate-100">
               {company.companyType}
             </span>
+            {icpFit && (
+              <span
+                title={icpFit.reasons?.join('; ') || `ICP Score: ${icpFit.score}%`}
+                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                  icpFit.grade === 'A'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : icpFit.grade === 'B'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                ICP {icpFit.grade}
+              </span>
+            )}
           </div>
           <VerificationBadge status={company.verificationStatus} size="sm" />
         </div>
@@ -94,7 +118,7 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({ company, onViewDetails
       </div>
 
       {/* Footer Actions */}
-      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {isSaved && savedStatus ? (
             <StageBadge stage={savedStatus} />
@@ -103,7 +127,7 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({ company, onViewDetails
               <button
                 type="button"
                 onClick={() => onSaveToggle(company)}
-                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-teal-600 transition-colors p-1 rounded hover:bg-slate-50"
+                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-teal-600 transition-colors p-1 rounded hover:bg-slate-50 cursor-pointer"
                 title="Save to discovery pipeline"
               >
                 <Bookmark size={14} />
@@ -111,12 +135,36 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({ company, onViewDetails
               </button>
             )
           )}
+          {onWatchToggle && (
+            <button
+              type="button"
+              onClick={() => onWatchToggle(company)}
+              className={`inline-flex items-center gap-1 text-xs p-1 rounded cursor-pointer ${
+                isWatched ? 'text-indigo-700 bg-indigo-50 font-semibold' : 'text-slate-500 hover:text-indigo-600'
+              }`}
+              title={isWatched ? 'Watching account' : 'Follow / Watch account'}
+            >
+              <Eye size={13} />
+              <span>{isWatched ? 'Watching' : 'Watch'}</span>
+            </button>
+          )}
+          {onFindLookalikes && (
+            <button
+              type="button"
+              onClick={() => onFindLookalikes(company)}
+              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-teal-700 p-1 rounded hover:bg-slate-50 cursor-pointer"
+              title="Find Lookalike Companies"
+            >
+              <Sparkles size={13} />
+              <span>Lookalikes</span>
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => onViewDetails(company)}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-teal-600 hover:text-teal-700 group-hover:translate-x-0.5 transition-transform"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-teal-600 hover:text-teal-700 group-hover:translate-x-0.5 transition-transform cursor-pointer"
         >
           <span>View Profile</span>
           <ChevronRight size={14} />

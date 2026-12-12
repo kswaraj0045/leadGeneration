@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js';
 import { savedSearchSchema } from '../validators/index.js';
 import { processSavedSearchAlertJob } from '../jobs/workers.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import { toJsonString, parseJsonObject } from '../lib/json.js';
 
 export class SearchController {
   static async listSaved(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -43,7 +44,7 @@ export class SearchController {
           organizationId: req.user.organizationId,
           userId: req.user.userId,
           name: data.name,
-          queryParams: data.queryParams,
+          queryParams: toJsonString(data.queryParams, '{}'),
           alertFrequency: data.alertFrequency,
         },
       });
@@ -53,7 +54,7 @@ export class SearchController {
         message: 'Search query saved',
         data: {
           ...saved,
-          queryParams: data.queryParams,
+          queryParams: toJsonString(data.queryParams, '{}'),
         },
       });
     } catch (err) {
@@ -103,7 +104,10 @@ export class SearchController {
 
       res.json({
         success: true,
-        data: history,
+        data: history.map((h) => ({
+          ...h,
+          filters: h.filters ? parseJsonObject(h.filters) : null,
+        })),
       });
     } catch (err) {
       next(err);

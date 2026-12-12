@@ -53,5 +53,12 @@ test.describe('VIASET B2B Lead Generation End-to-End Journey', () => {
     await page.getByRole('button', { name: 'Export CSV' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain('saved_companies_csv.csv');
+
+    // 7. VERIFY Wave 2 routes (/app/enrich and /app/sequences) render cleanly
+    await page.goto('/app/enrich');
+    await expect(page.getByRole('heading', { name: /Enrich/i })).toBeVisible({ timeout: 10000 });
+
+    await page.goto('/app/sequences');
+    await expect(page.getByRole('heading', { name: /Sequences/i })).toBeVisible({ timeout: 10000 });
   });
 });

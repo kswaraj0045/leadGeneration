@@ -154,8 +154,8 @@ describe('Cross-Tenant Isolation, Auth Recovery, AI & Compliance Security Suite'
       // 1. Readiness probe
       const readyRes = await request(app).get('/health/ready');
       expect(readyRes.status).toBe(200);
-      expect(readyRes.body.checks.database).toBe('up');
-      expect(readyRes.body.checks.redis).toBe('up');
+      expect(readyRes.body.checks.database).toBe('up (sqlite)');
+      expect(['disabled (in-process)', 'up']).toContain(readyRes.body.checks.redis);
 
       // 2. AI prompt parser (rule fallback)
       const parseRes = await request(app)

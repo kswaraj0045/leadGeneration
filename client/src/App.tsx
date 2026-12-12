@@ -10,6 +10,9 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { TermsPage } from './pages/TermsPage';
 import { OptOutPage } from './pages/OptOutPage';
+import { EnrichListPage } from './pages/EnrichListPage';
+import { SequencesPage } from './pages/SequencesPage';
+import { SharedShortlistPage } from './pages/SharedShortlistPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { DiscoveryPage } from './pages/DiscoveryPage';
 import { CompanyDatabasePage } from './pages/CompanyDatabasePage';
@@ -74,6 +77,7 @@ export const App: React.FC = () => {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/opt-out" element={<OptOutPage />} />
+        <Route path="/share/:token" element={<SharedShortlistPage />} />
 
         {/* Redirect /app to /app/overview */}
         <Route path="/app" element={<Navigate to="/app/overview" replace />} />
@@ -94,6 +98,22 @@ export const App: React.FC = () => {
           element={
             <ProtectedRoute>
               <SavedWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/app/enrich"
+          element={
+            <ProtectedRoute>
+              <EnrichListPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/app/sequences"
+          element={
+            <ProtectedRoute>
+              <SequencesPage />
             </ProtectedRoute>
           }
         />

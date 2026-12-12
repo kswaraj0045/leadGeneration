@@ -16,12 +16,16 @@ import {
   UserCheck,
   Clock,
   Send,
+  Share2,
+  Copy,
+  X,
 } from 'lucide-react';
 import api from '../services/api';
 import { SavedCompany, PipelineStage, Company } from '../types';
 import { AppLayout } from '../components/layout/AppLayout';
 import { VerificationBadge, StageBadge } from '../components/common/Badge';
 import { CompanyDetailModal } from '../components/company/CompanyDetailModal';
+import { CompareCompaniesModal } from '../components/company/CompareCompaniesModal';
 
 interface TeamMemberOption {
   id: string;
@@ -45,6 +49,12 @@ export const SavedWorkspacePage: React.FC = () => {
   const [expandedTimelineId, setExpandedTimelineId] = useState<string | null>(null);
   const [newActivityNote, setNewActivityNote] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shortlistTitle, setShortlistTitle] = useState('Supplier Evaluation Shortlist');
+  const [shortlistNotes, setShortlistNotes] = useState('');
+  const [createdShareUrl, setCreatedShareUrl] = useState<string | null>(null);
 
   const fetchSaved = async () => {
     setLoading(true);
@@ -205,7 +215,53 @@ export const SavedWorkspacePage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {compareIds.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+              >
+                Compare ({compareIds.length})
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={savedList.length === 0}
+              onClick={() => {
+                setCreatedShareUrl(null);
+                setShareModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold shadow-xs disabled:opacity-40 cursor-pointer"
+            >
+              <Share2 size={13} />
+              <span>Share Shortlist</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={async () => {
+                setExporting(true);
+                try {
+                  const res = await api.post('/export/contacts?format=CSV', {}, { responseType: 'blob' });
+                  const url = window.URL.createObjectURL(new Blob([res.data]));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.setAttribute('download', 'viaset_revealed_contacts.csv');
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                } catch (err: any) {
+                  alert(err.message || 'Export failed.');
+                } finally {
+                  setExporting(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-saas-border bg-white hover:bg-slate-50 text-saas-primary text-xs font-semibold shadow-xs cursor-pointer"
+            >
+              <Download size={13} />
+              <span>Contacts CSV</span>
+            </button>
             <div className="flex items-center rounded-lg border border-saas-border p-0.5 bg-white">
               <button
                 type="button"
@@ -360,6 +416,20 @@ export const SavedWorkspacePage: React.FC = () => {
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={compareIds.includes(company.id)}
+                            disabled={!compareIds.includes(company.id) && compareIds.length >= 4}
+                            onChange={() =>
+                              setCompareIds((prev) =>
+                                prev.includes(company.id)
+                                  ? prev.filter((id) => id !== company.id)
+                                  : [...prev, company.id]
+                              )
+                            }
+                            className="accent-teal-600 cursor-pointer"
+                            title="Select 2-4 companies to compare"
+                          />
                           <h3
                             onClick={() => setSelectedCompany(company)}
                             className="text-base font-bold text-saas-primary hover:text-saas-accent cursor-pointer transition-colors"
@@ -620,6 +690,92 @@ export const SavedWorkspacePage: React.FC = () => {
           onClose={() => setSelectedCompany(null)}
           onSaveUpdated={() => fetchSaved()}
         />
+      )}
+
+      {showCompareModal && (
+        <CompareCompaniesModal
+          companies={savedList.map((s) => s.company).filter((c) => compareIds.includes(c.id))}
+          onClose={() => setShowCompareModal(false)}
+        />
+      )}
+
+      {shareModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-saas-border max-w-md w-full p-6 shadow-xl space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-saas-primary">Share Read-Only Supplier Shortlist</h3>
+              <button type="button" onClick={() => setShareModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            {createdShareUrl ? (
+              <div className="space-y-3">
+                <p className="text-saas-secondary">Anyone with this link can view this read-only shortlist without signing in:</p>
+                <div className="flex items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-lg border border-saas-border font-mono text-[11px]">
+                  <span className="truncate">{createdShareUrl}</span>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(createdShareUrl)}
+                    className="inline-flex items-center gap-1 text-teal-700 font-sans font-semibold shrink-0 cursor-pointer"
+                  >
+                    <Copy size={12} />
+                    Copy
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const companyIdsToShare =
+                    compareIds.length > 0 ? compareIds : displayList.slice(0, 10).map((s) => s.company.id);
+                  const res = await api.post('/shortlists', {
+                    title: shortlistTitle,
+                    notes: shortlistNotes || undefined,
+                    companyIds: companyIdsToShare,
+                    expiresInDays: 30,
+                  });
+                  if (res.data?.success && res.data.data?.token) {
+                    setCreatedShareUrl(`${window.location.origin}/share/${res.data.data.token}`);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block font-semibold text-saas-primary mb-1">Shortlist Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={shortlistTitle}
+                    onChange={(e) => setShortlistTitle(e.target.value)}
+                    className="w-full px-3 py-2 border border-saas-border rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-saas-primary mb-1">Notes for Stakeholders (Optional)</label>
+                  <textarea
+                    rows={2}
+                    value={shortlistNotes}
+                    onChange={(e) => setShortlistNotes(e.target.value)}
+                    className="w-full px-3 py-2 border border-saas-border rounded-lg resize-none"
+                  />
+                </div>
+                <p className="text-[11px] text-saas-secondary">
+                  Sharing {compareIds.length > 0 ? `${compareIds.length} selected` : `top ${Math.min(10, displayList.length)} filtered`} companies.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setShareModalOpen(false)} className="px-3 py-1.5 rounded-lg border border-saas-border cursor-pointer">
+                    Cancel
+                  </button>
+                  <button type="submit" className="px-4 py-1.5 rounded-lg bg-saas-accent text-white font-semibold cursor-pointer">
+                    Create Share Link
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
       )}
     </AppLayout>
   );

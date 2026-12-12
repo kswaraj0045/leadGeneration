@@ -111,10 +111,10 @@ export class TransparentMatchingEngine {
     for (const term of capTerms) {
       for (const variant of expandTermWithSynonyms(term)) {
         orClauses.push(
-          { capabilities: { some: { OR: [{ name: { contains: variant, mode: 'insensitive' } }, { specifications: { contains: variant, mode: 'insensitive' } }] } } },
-          { services: { some: { OR: [{ name: { contains: variant, mode: 'insensitive' } }, { description: { contains: variant, mode: 'insensitive' } }, { category: { contains: variant, mode: 'insensitive' } }] } } },
-          { category: { name: { contains: variant, mode: 'insensitive' } } },
-          { description: { contains: variant, mode: 'insensitive' } }
+          { capabilities: { some: { OR: [{ name: { contains: variant } }, { specifications: { contains: variant } }] } } },
+          { services: { some: { OR: [{ name: { contains: variant } }, { description: { contains: variant } }, { category: { contains: variant } }] } } },
+          { category: { name: { contains: variant } } },
+          { description: { contains: variant } }
         );
       }
     }
@@ -125,9 +125,9 @@ export class TransparentMatchingEngine {
           products: {
             some: {
               OR: [
-                { name: { contains: variant, mode: 'insensitive' } },
-                { category: { contains: variant, mode: 'insensitive' } },
-                { description: { contains: variant, mode: 'insensitive' } },
+                { name: { contains: variant } },
+                { category: { contains: variant } },
+                { description: { contains: variant } },
               ],
             },
           },
@@ -139,9 +139,9 @@ export class TransparentMatchingEngine {
       const clean = ind.trim();
       if (!clean) continue;
       orClauses.push(
-        { industriesServed: { some: { industryName: { contains: clean, mode: 'insensitive' } } } },
-        { companyType: { contains: clean, mode: 'insensitive' } },
-        { category: { name: { contains: clean, mode: 'insensitive' } } }
+        { industriesServed: { some: { industryName: { contains: clean } } } },
+        { companyType: { contains: clean } },
+        { category: { name: { contains: clean } } }
       );
     }
 
@@ -149,9 +149,9 @@ export class TransparentMatchingEngine {
       const clean = country.trim();
       if (!clean) continue;
       orClauses.push(
-        { hqCountry: { equals: clean, mode: 'insensitive' } },
-        { hqState: { contains: clean, mode: 'insensitive' } },
-        { hqCity: { contains: clean, mode: 'insensitive' } }
+        { hqCountry: { contains: clean } },
+        { hqState: { contains: clean } },
+        { hqCity: { contains: clean } }
       );
     }
 
@@ -159,7 +159,7 @@ export class TransparentMatchingEngine {
       const clean = cert.trim();
       if (!clean) continue;
       orClauses.push({
-        certifications: { some: { name: { contains: clean, mode: 'insensitive' } } },
+        certifications: { some: { name: { contains: clean } } },
       });
     }
 

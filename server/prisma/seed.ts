@@ -1700,10 +1700,17 @@ async function main() {
     ];
 
     for (const opp of seedOpportunities) {
+      const oppData = {
+        ...opp,
+        requiredServices: JSON.stringify(opp.requiredServices),
+        requiredProducts: JSON.stringify(opp.requiredProducts),
+        certificationsRequired: JSON.stringify(opp.certificationsRequired),
+        preferredCountries: JSON.stringify(opp.preferredCountries),
+      };
       await prisma.opportunity.upsert({
         where: { rfqNumber: opp.rfqNumber },
         update: {},
-        create: opp,
+        create: oppData,
       });
     }
     console.log('✓ Live RFQ Opportunities Seeded');

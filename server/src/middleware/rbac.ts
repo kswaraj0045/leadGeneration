@@ -25,3 +25,20 @@ export const requireRole = (allowedRoles: UserRole[]) => {
 
 export const requireAdmin = requireRole(['ADMIN']);
 export const requireCompanyAdminOrAdmin = requireRole(['ADMIN', 'COMPANY_ADMIN']);
+
+export const requireScope = (requiredScope: string) => {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    // Only restrict when authenticated via an X-API-Key; JWT user sessions obey role permissions
+    if (req.user?.apiKeyScopes) {
+      const scopes = req.user.apiKeyScopes;
+      if (!scopes.includes('*') && !scopes.includes(requiredScope)) {
+        res.status(403).json({
+          success: false,
+          message: `API key missing required scope: ${requiredScope}`,
+        });
+        return;
+      }
+    }
+    next();
+  };
+};

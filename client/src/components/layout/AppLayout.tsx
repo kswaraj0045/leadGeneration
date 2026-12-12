@@ -60,6 +60,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       items: [
         { label: 'Overview', path: '/app/overview', icon: LayoutDashboard },
         { label: 'Discover Companies', path: '/app/discovery', icon: Search },
+        { label: 'Company Database', path: '/app/database', icon: Database },
         { label: 'Find Business Partners', path: '/app/matching', icon: Sparkles },
         { label: 'Saved Companies', path: '/app/workspace', icon: Bookmark },
         { label: 'Saved Searches', path: '/app/searches', icon: History },
@@ -97,6 +98,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     const path = location.pathname;
     if (path.includes('/app/overview')) return ['Workspace', 'Overview'];
     if (path.includes('/app/discovery')) return ['Workspace', 'Discover Companies'];
+    if (path.includes('/app/database')) return ['Workspace', 'Company Database'];
     if (path.includes('/app/matching')) return ['Workspace', 'Find Business Partners'];
     if (path.includes('/app/workspace')) return ['Workspace', 'Saved Companies'];
     if (path.includes('/app/searches')) return ['Workspace', 'Saved Searches'];

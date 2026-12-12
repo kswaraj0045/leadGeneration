@@ -1,7 +1,5 @@
 import Papa from 'papaparse';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import prisma from '../lib/prisma.js';
 
 export interface ParsedCompanyRow {
   name: string;
@@ -90,122 +88,128 @@ export class ImportService {
     validRows: ParsedCompanyRow[],
     userId?: string,
     userEmail?: string,
-    fileName = 'dataset_import.csv'
+    fileName = 'dataset_import.csv',
+    existingImportId?: string,
+    summaryMeta?: { totalRows?: number; duplicateRows?: number; failedRows?: number; errorSummary?: string | null }
   ) {
     const categories = await prisma.companyCategory.findMany({ select: { id: true, slug: true } });
     const catMap = new Map(categories.map((c) => [c.slug.toLowerCase(), c.id]));
 
-    let importedCount = 0;
+    return prisma.$transaction(async (tx) => {
+      let importedCount = 0;
 
-    for (const row of validRows) {
-      const categoryId = catMap.get(row.categorySlug.trim().toLowerCase());
-      if (!categoryId) continue;
+      for (const row of validRows) {
+        const categoryId = catMap.get(row.categorySlug.trim().toLowerCase());
+        if (!categoryId) continue;
 
-      const slug =
-        row.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '') +
-        '-' +
-        Math.random().toString(36).substring(2, 6);
+        const slug =
+          row.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') +
+          '-' +
+          Math.random().toString(36).substring(2, 6);
 
-      const created = await prisma.company.create({
-        data: {
-          name: row.name.trim(),
-          slug,
-          categoryId,
-          companyType: row.companyType.trim(),
-          hqCity: row.hqCity.trim(),
-          hqState: row.hqState?.trim() || '',
-          hqCountry: row.hqCountry.trim(),
-          description: row.description.trim(),
-          website: row.website?.trim() || null,
-          contactEmail: row.contactEmail?.trim() || null,
-          contactPhone: row.contactPhone?.trim() || null,
-          employeeCountRange: row.employeeCountRange?.trim() || null,
-          yearEstablished: row.yearEstablished ? parseInt(row.yearEstablished, 10) : null,
-          verificationStatus: 'UNVERIFIED',
-          dataSource: 'CSV Dataset Ingestion',
-          isDemonstration: false,
-        },
-      });
+        const created = await tx.company.create({
+          data: {
+            name: row.name.trim(),
+            slug,
+            categoryId,
+            companyType: row.companyType.trim(),
+            hqCity: row.hqCity.trim(),
+            hqState: row.hqState?.trim() || '',
+            hqCountry: row.hqCountry.trim(),
+            description: row.description.trim(),
+            website: row.website?.trim() || null,
+            contactEmail: row.contactEmail?.trim() || null,
+            contactPhone: row.contactPhone?.trim() || null,
+            employeeCountRange: row.employeeCountRange?.trim() || null,
+            yearEstablished: row.yearEstablished ? parseInt(row.yearEstablished, 10) : null,
+            verificationStatus: 'UNVERIFIED',
+            dataSource: 'CSV Dataset Ingestion',
+            isDemonstration: false,
+          },
+        });
 
-      // Add capabilities if provided
-      if (row.capabilities && row.capabilities.trim()) {
-        const caps = row.capabilities.split(';').map((s) => s.trim()).filter(Boolean);
-        if (caps.length > 0) {
-          await prisma.companyCapability.createMany({
-            data: caps.map((c) => ({
-              companyId: created.id,
-              capabilityType: 'General',
-              name: c,
-            })),
-          });
+        // Add capabilities if provided
+        if (row.capabilities && row.capabilities.trim()) {
+          const caps = row.capabilities.split(';').map((s) => s.trim()).filter(Boolean);
+          if (caps.length > 0) {
+            await tx.companyCapability.createMany({
+              data: caps.map((c) => ({
+                companyId: created.id,
+                capabilityType: 'General',
+                name: c,
+              })),
+            });
+          }
         }
+
+        // Add certifications if provided
+        if (row.certifications && row.certifications.trim()) {
+          const certs = row.certifications.split(';').map((s) => s.trim()).filter(Boolean);
+          if (certs.length > 0) {
+            await tx.companyCertification.createMany({
+              data: certs.map((c) => ({
+                companyId: created.id,
+                name: c,
+              })),
+            });
+          }
+        }
+
+        // Add products if provided
+        if (row.products && row.products.trim()) {
+          const prods = row.products.split(';').map((s) => s.trim()).filter(Boolean);
+          if (prods.length > 0) {
+            await tx.companyProduct.createMany({
+              data: prods.map((p) => ({
+                companyId: created.id,
+                name: p,
+              })),
+            });
+          }
+        }
+
+        importedCount++;
       }
 
-      // Add certifications if provided
-      if (row.certifications && row.certifications.trim()) {
-        const certs = row.certifications.split(';').map((s) => s.trim()).filter(Boolean);
-        if (certs.length > 0) {
-          await prisma.companyCertification.createMany({
-            data: certs.map((c) => ({
-              companyId: created.id,
-              name: c,
-            })),
-          });
-        }
-      }
-
-      // Add products if provided
-      if (row.products && row.products.trim()) {
-        const prods = row.products.split(';').map((s) => s.trim()).filter(Boolean);
-        if (prods.length > 0) {
-          await prisma.companyProduct.createMany({
-            data: prods.map((p) => ({
-              companyId: created.id,
-              name: p,
-            })),
-          });
-        }
-      }
-
-      importedCount++;
-    }
-
-    // Record DataImport history
-    const dataImport = await prisma.dataImport.create({
-      data: {
+      // Record DataImport history (or update existing async job record)
+      const importPayload = {
         fileName,
         fileFormat: 'CSV',
-        totalRows: validRows.length,
+        totalRows: summaryMeta?.totalRows ?? validRows.length,
         importedRows: importedCount,
-        failedRows: 0,
-        duplicateRows: 0,
+        failedRows: summaryMeta?.failedRows ?? 0,
+        duplicateRows: summaryMeta?.duplicateRows ?? 0,
         status: 'COMPLETED',
         createdByUserId: userId,
         completedAt: new Date(),
-      },
-    });
+        errorSummary: summaryMeta?.errorSummary ?? null,
+      };
+      const dataImport = existingImportId
+        ? await tx.dataImport.update({ where: { id: existingImportId }, data: importPayload })
+        : await tx.dataImport.create({ data: importPayload });
 
-    // Record AuditLog
-    await prisma.auditLog.create({
-      data: {
-        userId,
-        userEmail,
-        action: 'DATASET_IMPORT',
-        entityType: 'DataImport',
-        entityId: dataImport.id,
-        detailsJson: JSON.stringify({
-          fileName,
-          importedRows: importedCount,
-        }),
-      },
-    });
+      // Record AuditLog
+      await tx.auditLog.create({
+        data: {
+          userId,
+          userEmail,
+          action: 'DATASET_IMPORT',
+          entityType: 'DataImport',
+          entityId: dataImport.id,
+          details: {
+            fileName,
+            importedRows: importedCount,
+          },
+        },
+      });
 
-    return {
-      importedCount,
-      dataImportId: dataImport.id,
-    };
+      return {
+        importedCount,
+        dataImportId: dataImport.id,
+      };
+    });
   }
 }

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { CompanyController } from '../controllers/companyController.js';
+import { ClaimController } from '../controllers/claimController.js';
 import { optionalAuthenticateToken, authenticateToken } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/rbac.js';
 import { trackAndEnforceUsage } from '../middleware/usage.js';
@@ -10,7 +11,10 @@ const router = Router();
 router.get('/', optionalAuthenticateToken, trackAndEnforceUsage('SEARCH'), CompanyController.list);
 router.get('/suggestions', CompanyController.suggestions);
 router.get('/categories', CompanyController.categories);
+router.get('/facets', optionalAuthenticateToken, CompanyController.facets);
+router.post('/claims/verify-email', authenticateToken, ClaimController.verifyClaimEmail);
 router.get('/:slugOrId', optionalAuthenticateToken, CompanyController.getByIdOrSlug);
+router.post('/:id/claim', authenticateToken, ClaimController.submitClaim);
 
 // Admin-only management routes
 router.post('/', authenticateToken, requireAdmin, CompanyController.create);

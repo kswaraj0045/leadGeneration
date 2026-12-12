@@ -1,5 +1,5 @@
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -13,11 +13,20 @@ model User {
   passwordHash    String
   fullName        String
   role            String         @default("COMPANY_USER") // ADMIN, COMPANY_ADMIN, COMPANY_USER
+  emailVerified   Boolean        @default(false)
   organizationId  String?
   organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  savedCompanies  SavedCompany[]
+  savedCompanies  SavedCompany[] @relation("SavedLeadCreator")
+  ownedLeads      SavedCompany[] @relation("SavedLeadOwner")
+  contactReveals  ContactReveal[]
+  leadActivities  LeadActivity[]
   savedSearches   SavedSearch[]
   searchHistories SearchHistory[]
+  createdOpportunities Opportunity[]       @relation("OpportunityCreator")
+  submittedProposals   OpportunityProposal[] @relation("ProposalSubmitter")
+  sentTeamInvites      TeamInvite[]        @relation("TeamInviter")
+  claimRequests        CompanyClaimRequest[] @relation("ClaimRequester")
+  authTokens           AuthToken[]
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -31,15 +40,26 @@ model Organization {
   slug            String                    @unique
   description     String?
   website         String?
-  country         String                    @default("India")
-  planCode        String                    @default("BASIC") // BASIC, PRO, ENTERPRISE
-  members         User[]
-  savedCompanies  SavedCompany[]
-  savedSearches   SavedSearch[]
-  searchHistories SearchHistory[]
-  subscriptions   OrganizationSubscription[]
-  monthlyUsages   MonthlyUsage[]
-  auditLogs       AuditLog[]
+  country            String                    @default("India")
+  planCode           String                    @default("BASIC") // BASIC, PRO, ENTERPRISE
+  bonusRevealCredits Int                       @default(0)
+  members            User[]
+  savedCompanies     SavedCompany[]
+  savedSearches      SavedSearch[]
+  searchHistories    SearchHistory[]
+  subscriptions      OrganizationSubscription[]
+  monthlyUsages      MonthlyUsage[]
+  upgradeRequests    PlanUpgradeRequest[]
+  creditLedgers      CreditLedger[]
+  webhookEndpoints   WebhookEndpoint[]
+  apiKeys            ApiKey[]
+  crmIntegrations    CrmIntegration[]
+  contactReveals     ContactReveal[]
+  opportunities      Opportunity[]
+  proposals          OpportunityProposal[]
+  teamInvites        TeamInvite[]
+  claimRequests      CompanyClaimRequest[]
+  auditLogs          AuditLog[]
   createdAt       DateTime                  @default(now())
   updatedAt       DateTime                  @updatedAt
 
@@ -97,7 +117,11 @@ model Company {
   certifications     CompanyCertification[]
   industriesServed   CompanyIndustryServed[]
   supplyNeeds        CompanySupplyNeed[]
+  contacts           Contact[]
+  intentSignals      IntentSignal[]
   savedIn            SavedCompany[]
+  proposals          OpportunityProposal[]
+  claimRequests      CompanyClaimRequest[]
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
 
@@ -184,35 +208,114 @@ model CompanySupplyNeed {
 }
 
 model SavedCompany {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User           @relation("SavedLeadCreator", fields: [userId], references: [id], onDelete: Cascade)
+  ownerUserId    String?
+  owner          User?          @relation("SavedLeadOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  companyId      String
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  status         String         @default("EVALUATING") // IDENTIFIED, EVALUATING, CONTACTED, APPROVED, DISQUALIFIED, PARTNER, SUPPLIER, ARCHIVED
+  leadScore      Int            @default(0)
+  notes          String?
+  tags           String?        // Comma-separated tags
+  activities     LeadActivity[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([organizationId, companyId])
+  @@index([organizationId])
+  @@index([companyId])
+  @@index([ownerUserId])
+}
+
+model Contact {
+  id             String          @id @default(cuid())
+  companyId      String
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fullName       String
+  jobTitle       String
+  department     String
+  seniority      String          // C_LEVEL, VP, DIRECTOR, MANAGER, ENGINEER
+  workEmail      String?
+  emailStatus    String          @default("UNVERIFIED") // VERIFIED, CATCH_ALL, UNVERIFIED, BOUNCED
+  directPhone    String?
+  linkedinUrl    String?
+  lastVerifiedAt DateTime?
+  dataSource     String          @default("Public Corporate Profile")
+  isSuppressed   Boolean         @default(false)
+  reveals        ContactReveal[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([companyId])
+  @@index([seniority])
+  @@index([department])
+  @@index([emailStatus])
+  @@index([isSuppressed])
+}
+
+model ContactReveal {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  companyId      String
-  company        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  status         String       @default("EVALUATING") // EVALUATING, CONTACTED, PARTNER, SUPPLIER, ARCHIVED
-  notes          String?
-  tags           String?      // Comma-separated tags
+  contactId      String
+  contact        Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  creditsCharged Int          @default(1)
   createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
 
-  @@unique([organizationId, companyId])
+  @@unique([organizationId, contactId])
   @@index([organizationId])
+  @@index([contactId])
+}
+
+model IntentSignal {
+  id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  signalType    String   // HIRING, FUNDING, EXPANSION, RFQ_ACTIVE, CERTIFICATION_RENEWAL
+  title         String
+  summary       String
+  sourceUrl     String?
+  signalDate    DateTime @default(now())
+  strengthScore Int      @default(50) // 1 - 100
+  createdAt     DateTime @default(now())
+
   @@index([companyId])
+  @@index([signalType])
+  @@index([signalDate])
+}
+
+model LeadActivity {
+  id             String       @id @default(cuid())
+  savedCompanyId String
+  savedCompany   SavedCompany @relation(fields: [savedCompanyId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  activityType   String       // SAVED, STAGE_CHANGED, ASSIGNED, NOTE_ADDED, CONTACT_REVEALED, EXPORTED, OUTREACH_DRAFTED, CRM_PUSHED
+  description    String
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([savedCompanyId])
+  @@index([createdAt])
 }
 
 model SavedSearch {
-  id              String       @id @default(cuid())
-  organizationId  String
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  userId          String
-  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name            String
-  queryParamsJson String       // JSON string of query filters
-  alertFrequency  String       @default("NONE") // NONE, DAILY, WEEKLY
-  lastRunAt       DateTime?
-  createdAt       DateTime     @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  queryParams    Json         // JSON of query filters
+  alertFrequency String       @default("NONE") // NONE, DAILY, WEEKLY
+  lastRunAt      DateTime?
+  createdAt      DateTime     @default(now())
 
   @@index([organizationId])
   @@index([userId])
@@ -225,7 +328,7 @@ model SearchHistory {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   queryText      String?
-  filtersJson    String?
+  filters        Json?
   resultCount    Int          @default(0)
   createdAt      DateTime     @default(now())
 
@@ -240,6 +343,8 @@ model SubscriptionPlan {
   maxMonthlySearches       Int
   maxSavedCompanies        Int
   maxMonthlyExports        Int
+  maxMonthlyReveals        Int      @default(10)
+  maxTeamSeats             Int      @default(2)
   canExportExcel           Boolean  @default(false)
   canAccessAdvancedFilters Boolean  @default(false)
   priceMonthly             Int      @default(0)
@@ -267,11 +372,30 @@ model MonthlyUsage {
   yearMonth           String       // YYYY-MM
   searchesUsed        Int          @default(0)
   exportsUsed         Int          @default(0)
+  revealsUsed         Int          @default(0)
   savedCompaniesCount Int          @default(0)
   updatedAt           DateTime     @updatedAt
 
   @@unique([organizationId, yearMonth])
   @@index([organizationId])
+}
+
+model PlanUpgradeRequest {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requestedByUserId String
+  currentPlanCode   String
+  requestedPlanCode String
+  notes             String?
+  status            String       @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
 }
 
 model DataImport {
@@ -298,11 +422,211 @@ model AuditLog {
   action         String       // e.g. COMPANY_VERIFY, DATA_IMPORT, ORG_UPDATE, PLAN_CHANGE
   entityType     String       // e.g. Company, Organization, User, DataImport
   entityId       String?
-  detailsJson    String?
+  details        Json?
   ipAddress      String?
   createdAt      DateTime     @default(now())
 
   @@index([organizationId])
   @@index([action])
   @@index([createdAt])
+}
+
+model Opportunity {
+  id                     String                @id @default(cuid())
+  rfqNumber              String                @unique
+  title                  String
+  summary                String
+  vertical               String
+  buyerType              String                @default("OEM / System Integrator")
+  targetGeometry         String
+  requiredServices       String[]
+  requiredProducts       String[]
+  certificationsRequired String[]
+  preferredCountries     String[]
+  volumeRequirement      String
+  budgetRange            String?
+  deadline               DateTime?
+  status                 String                @default("OPEN") // OPEN, REVIEWING, SOURCED, CLOSED
+  organizationId         String
+  organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUserId        String
+  createdBy              User                  @relation("OpportunityCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  proposals              OpportunityProposal[]
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+
+  @@index([organizationId])
+  @@index([vertical])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OpportunityProposal {
+  id                String       @id @default(cuid())
+  opportunityId     String
+  opportunity       Opportunity  @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submittedByUserId String
+  submittedBy       User         @relation("ProposalSubmitter", fields: [submittedByUserId], references: [id], onDelete: Cascade)
+  companyId         String?
+  company           Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  message           String
+  estimatedLeadTime String?
+  quotedUnitPrice   String?
+  status            String       @default("SUBMITTED") // SUBMITTED, SHORTLISTED, ACCEPTED, DECLINED
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([opportunityId, organizationId])
+  @@index([opportunityId])
+  @@index([organizationId])
+}
+
+model TeamInvite {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedByUserId String
+  invitedBy       User         @relation("TeamInviter", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  email           String
+  role            String       @default("COMPANY_USER") // COMPANY_ADMIN, COMPANY_USER
+  token           String       @unique
+  status          String       @default("PENDING") // PENDING, ACCEPTED, REVOKED, EXPIRED
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([email])
+  @@index([token])
+}
+
+model CompanyClaimRequest {
+  id                String       @id @default(cuid())
+  companyId         String
+  company           Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requestedByUserId String
+  requestedBy       User         @relation("ClaimRequester", fields: [requestedByUserId], references: [id], onDelete: Cascade)
+  workEmail         String
+  roleAtCompany     String
+  evidenceNotes     String?
+  verificationToken String       @unique
+  domainMatched     Boolean      @default(false)
+  emailVerified     Boolean      @default(false)
+  emailVerifiedAt   DateTime?
+  status            String       @default("PENDING_EMAIL") // PENDING_EMAIL, PENDING_REVIEW, APPROVED, REJECTED
+  reviewedByUserId  String?
+  reviewNotes       String?
+  reviewedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([companyId])
+  @@index([organizationId])
+  @@index([status])
+  @@index([verificationToken])
+}
+
+model CreditLedger {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  creditType     String       // REVEAL, SEARCH, EXPORT, GENERAL
+  delta          Int          // positive for grants/allocations, negative for debits
+  balanceAfter   Int          @default(0)
+  reason         String       // ADMIN_GRANT, CONTACT_REVEAL, PLAN_ALLOCATION, DATA_EXPORT
+  referenceType  String?
+  referenceId    String?
+  notes          String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([createdAt])
+}
+
+model WebhookEndpoint {
+  id              String            @id @default(cuid())
+  organizationId  String
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  url             String
+  description     String?
+  secretEncrypted String
+  events          String[]          // lead.saved, contact.revealed, rfq.matched
+  isActive        Boolean           @default(true)
+  deliveries      WebhookDelivery[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([organizationId])
+}
+
+model WebhookDelivery {
+  id                String          @id @default(cuid())
+  webhookEndpointId String
+  webhookEndpoint   WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
+  eventType         String
+  payload           Json
+  status            String          @default("PENDING") // PENDING, DELIVERED, FAILED
+  attemptCount      Int             @default(0)
+  responseStatus    Int?
+  responseBody      String?
+  errorMessage      String?
+  deliveredAt       DateTime?
+  createdAt         DateTime        @default(now())
+
+  @@index([webhookEndpointId])
+  @@index([status])
+}
+
+model ApiKey {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  name            String
+  keyPrefix       String
+  keyHash         String       @unique
+  scopes          String[]
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([keyHash])
+}
+
+model CrmIntegration {
+  id                    String       @id @default(cuid())
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider              String       @default("HUBSPOT") // HUBSPOT, SALESFORCE
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+  portalId              String?
+  fieldMapping          Json
+  isConnected           Boolean      @default(false)
+  lastSyncedAt          DateTime?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@unique([organizationId, provider])
+  @@index([organizationId])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  tokenType String    // EMAIL_VERIFY, PASSWORD_RESET
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([tokenType])
 }

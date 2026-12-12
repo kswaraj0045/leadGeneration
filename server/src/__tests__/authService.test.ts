@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { AuthService } from '../services/authService.js';
-import { registerSchema, loginSchema, companyQuerySchema } from '../validators/index.js';
+import {
+  registerSchema,
+  companyQuerySchema,
+  saveCompanySchema,
+  updateProfileSchema,
+  updatePasswordSchema,
+} from '../validators/index.js';
 
 describe('Validators & Auth Utilities', () => {
   it('validates correct registration payload', () => {
@@ -51,5 +57,15 @@ describe('Validators & Auth Utilities', () => {
     expect(query.limit).toBe(20);
     expect(query.sortBy).toBe('createdAt');
     expect(query.sortOrder).toBe('desc');
+  });
+
+  it('validates all pipeline stages and profile/password schemas', () => {
+    const stages = ['IDENTIFIED', 'EVALUATING', 'CONTACTED', 'APPROVED', 'DISQUALIFIED', 'PARTNER', 'SUPPLIER', 'ARCHIVED'];
+    for (const status of stages) {
+      expect(saveCompanySchema.parse({ companyId: 'cmp-1', status }).status).toBe(status);
+    }
+    expect(updateProfileSchema.parse({ fullName: '  Rajesh Nair  ' }).fullName).toBe('Rajesh Nair');
+    expect(() => updatePasswordSchema.parse({ currentPassword: 'old', newPassword: 'short' })).toThrow();
+    expect(updatePasswordSchema.parse({ currentPassword: 'old', newPassword: 'NewStrongPassword1!' }).newPassword).toBe('NewStrongPassword1!');
   });
 });

@@ -90,7 +90,7 @@ export const SavedSearchesPage: React.FC = () => {
             ) : savedSearches.length > 0 ? (
               <div className="space-y-3">
                 {savedSearches.map((s) => {
-                  const qParams = s.queryParamsJson ? JSON.parse(s.queryParamsJson) : (s as any).queryParams || {};
+                  const qParams = s.queryParams || {};
                   return (
                     <div
                       key={s.id}
@@ -119,6 +119,21 @@ export const SavedSearchesPage: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2">
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await api.post(`/searches/saved/${s.id}/run-alert`);
+                              alert(res.data?.message || 'Alert digest sent.');
+                              fetchData();
+                            } catch (err: any) {
+                              alert(err.message || 'Failed to run alert digest.');
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-saas-border bg-white hover:bg-slate-50 text-saas-primary text-xs font-semibold cursor-pointer"
+                          title="Send email alert digest now"
+                        >
+                          Run Alert
+                        </button>
                         <button
                           onClick={() => rerunSearch(qParams)}
                           className="px-3 py-1.5 rounded-lg bg-saas-accent hover:bg-teal-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer"
@@ -165,10 +180,10 @@ export const SavedSearchesPage: React.FC = () => {
                   <div key={h.id} className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50">
                     <div>
                       <div className="font-semibold text-saas-primary">
-                        {h.searchQuery || 'Company Search'}
+                        {h.queryText || h.searchQuery || 'Company Search'}
                       </div>
                       <div className="text-[10px] text-saas-secondary font-mono">
-                        {new Date(h.createdAt).toLocaleString()} • {h.resultsCount} results
+                        {new Date(h.createdAt).toLocaleString()} • {h.resultCount ?? h.resultsCount ?? 0} results
                       </div>
                     </div>
 

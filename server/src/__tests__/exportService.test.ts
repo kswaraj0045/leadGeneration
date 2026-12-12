@@ -47,4 +47,24 @@ describe('ExportService', () => {
     expect(buffer).toBeInstanceOf(Buffer);
     expect(buffer.length).toBeGreaterThan(1000);
   });
+
+  it('sanitizes CSV formula injection prefixes (=, +, -, @, tab, cr)', () => {
+    const malicious = ExportService.formatCompanyForExport({
+      ...mockCompany,
+      name: '=cmd|"/C calc"!A0',
+      hqCity: '+SUM(1,2)',
+      hqState: '-10+20',
+      website: '@evil.example',
+      dataSource: '\tmalicious',
+      capabilities: [{ name: '\rInjected' }],
+    });
+
+    const csv = ExportService.toCSV([malicious]);
+    expect(csv).toContain("'=cmd");
+    expect(csv).toContain("'+SUM(1,2)");
+    expect(csv).toContain("'-10+20");
+    expect(csv).toContain("'@evil.example");
+    expect(csv).toContain("'\tmalicious");
+    expect(csv).toContain("'\rInjected");
+  });
 });

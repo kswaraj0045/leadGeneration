@@ -130,4 +130,20 @@ describe('TransparentMatchingEngine', () => {
     expect(results[0].company.name).toBe('Beta Packaging Works');
     expect(results[0].totalScore).toBe(100);
   });
+
+  it('matches synonyms and builds PostgreSQL candidate pre-filter clauses', () => {
+    const where = engine.buildCandidateWhere({
+      targetServices: ['IC Packaging'],
+      preferredCountries: ['Taiwan'],
+    });
+    expect(where.OR).toBeDefined();
+    expect(where.OR!.length).toBeGreaterThan(2);
+
+    const results = engine.evaluate(mockCompanies, {
+      targetServices: ['IC Packaging'],
+      preferredCountries: ['Taiwan'],
+    });
+    expect(results[0].company.name).toBe('Beta Packaging Works');
+    expect(results[0].breakdown.capabilitiesScore).toBeGreaterThanOrEqual(85);
+  });
 });

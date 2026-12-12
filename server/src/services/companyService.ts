@@ -1,12 +1,16 @@
-import { PrismaClient, Prisma } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { Prisma } from '@prisma/client';
+import prisma from '../lib/prisma.js';
+import { ContactService } from './contactService.js';
 
 export interface CompanyFilterOptions {
   q?: string;
+  name?: string;
+  industry?: string;
   category?: string;
   companyType?: string;
   country?: string;
+  service?: string;
+  product?: string;
   certification?: string;
   verificationStatus?: 'UNVERIFIED' | 'CLAIMED' | 'VERIFIED';
   page?: number;
@@ -22,70 +26,170 @@ export class CompanyService {
     const skip = (page - 1) * limit;
 
     const where: Prisma.CompanyWhereInput = {};
+    const andConditions: Prisma.CompanyWhereInput[] = [];
 
     // Verification status filter
     if (filters.verificationStatus) {
       where.verificationStatus = filters.verificationStatus;
     }
 
+    // Company name search
+    if (filters.name && filters.name.trim()) {
+      where.name = { contains: filters.name.trim(), mode: 'insensitive' };
+    }
+
+    // Industry filter (by slug, id, or name)
+    if (filters.industry && filters.industry !== 'all') {
+      andConditions.push({
+        category: {
+          industry: {
+            OR: [
+              { slug: filters.industry },
+              { id: filters.industry },
+              { name: { equals: filters.industry, mode: 'insensitive' } },
+            ],
+          },
+        },
+      });
+    }
+
     // Category filter (by slug or categoryId)
     if (filters.category && filters.category !== 'all') {
-      where.category = {
-        OR: [{ slug: filters.category }, { id: filters.category }],
-      };
+      andConditions.push({
+        category: {
+          OR: [{ slug: filters.category }, { id: filters.category }],
+        },
+      });
     }
 
     // Company type filter
     if (filters.companyType && filters.companyType !== 'all') {
-      where.companyType = filters.companyType;
+      where.companyType = { equals: filters.companyType, mode: 'insensitive' } as any;
     }
 
-    // Country filter
+    // Country / location filter
     if (filters.country && filters.country !== 'all') {
-      where.hqCountry = filters.country;
+      where.hqCountry = { equals: filters.country, mode: 'insensitive' } as any;
+    }
+
+    // Service filter
+    if (filters.service && filters.service !== 'all') {
+      const svc = filters.service.trim();
+      andConditions.push({
+        services: {
+          some: {
+            OR: [
+              { name: { contains: svc, mode: 'insensitive' } },
+              { category: { contains: svc, mode: 'insensitive' } },
+            ],
+          },
+        },
+      });
+    }
+
+    // Product / component filter
+    if (filters.product && filters.product !== 'all') {
+      const prod = filters.product.trim();
+      andConditions.push({
+        products: {
+          some: {
+            OR: [
+              { name: { contains: prod, mode: 'insensitive' } },
+              { category: { contains: prod, mode: 'insensitive' } },
+            ],
+          },
+        },
+      });
     }
 
     // Certification filter
     if (filters.certification && filters.certification !== 'all') {
-      where.certifications = {
-        some: {
-          name: {
-            contains: filters.certification,
+      andConditions.push({
+        certifications: {
+          some: {
+            name: {
+              contains: filters.certification,
+              mode: 'insensitive',
+            },
           },
         },
-      };
+      });
     }
 
-    // Keyword search (name, description, capabilities, products, services)
+    // Keyword search (PostgreSQL full-text / trigram + tokenized case-insensitive fallback)
     if (filters.q && filters.q.trim()) {
       const query = filters.q.trim();
-      where.OR = [
-        { name: { contains: query } },
-        { description: { contains: query } },
-        { hqCity: { contains: query } },
-        { hqState: { contains: query } },
-        {
-          capabilities: {
-            some: {
-              OR: [{ name: { contains: query } }, { specifications: { contains: query } }],
+      const tokens = query
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2);
+
+      // Query PostgreSQL full-text + pg_trgm similarity IDs when available
+      let pgMatchedIds: string[] = [];
+      try {
+        const rows = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Company"
+          WHERE to_tsvector('english', coalesce("name",'') || ' ' || coalesce("description",'') || ' ' || coalesce("hqCity",'') || ' ' || coalesce("hqCountry",''))
+                @@ plainto_tsquery('english', ${query})
+             OR similarity("name", ${query}) > 0.25
+          LIMIT 100
+        `;
+        pgMatchedIds = rows.map((r) => r.id);
+      } catch {
+        // Fallback smoothly if pg_trgm/FTS is unavailable
+      }
+
+      const tokenClauses: Prisma.CompanyWhereInput[] = (tokens.length > 0 ? tokens : [query]).map((token) => ({
+        OR: [
+          { name: { contains: token, mode: 'insensitive' } },
+          { description: { contains: token, mode: 'insensitive' } },
+          { hqCity: { contains: token, mode: 'insensitive' } },
+          { hqState: { contains: token, mode: 'insensitive' } },
+          { hqCountry: { contains: token, mode: 'insensitive' } },
+          {
+            capabilities: {
+              some: {
+                OR: [
+                  { name: { contains: token, mode: 'insensitive' } },
+                  { specifications: { contains: token, mode: 'insensitive' } },
+                ],
+              },
             },
           },
-        },
-        {
-          products: {
-            some: {
-              OR: [{ name: { contains: query } }, { description: { contains: query } }],
+          {
+            products: {
+              some: {
+                OR: [
+                  { name: { contains: token, mode: 'insensitive' } },
+                  { description: { contains: token, mode: 'insensitive' } },
+                ],
+              },
             },
           },
-        },
-        {
-          services: {
-            some: {
-              OR: [{ name: { contains: query } }, { description: { contains: query } }],
+          {
+            services: {
+              some: {
+                OR: [
+                  { name: { contains: token, mode: 'insensitive' } },
+                  { description: { contains: token, mode: 'insensitive' } },
+                ],
+              },
             },
           },
-        },
-      ];
+        ],
+      }));
+
+      if (pgMatchedIds.length > 0) {
+        andConditions.push({
+          OR: [{ id: { in: pgMatchedIds } }, { AND: tokenClauses }],
+        });
+      } else {
+        andConditions.push(...tokenClauses);
+      }
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const orderBy: Prisma.CompanyOrderByWithRelationInput = {};
@@ -102,19 +206,35 @@ export class CompanyService {
         orderBy,
         include: {
           category: {
-            select: { id: true, name: true, slug: true },
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              industry: {
+                select: { id: true, name: true, slug: true },
+              },
+            },
           },
           capabilities: {
             take: 4,
           },
           products: {
-            take: 3,
+            take: 4,
           },
           services: {
-            take: 3,
+            take: 4,
           },
           certifications: true,
           industriesServed: true,
+          intentSignals: {
+            orderBy: { signalDate: 'desc' },
+            take: 2,
+          },
+          _count: {
+            select: {
+              contacts: { where: { isSuppressed: false } },
+            },
+          },
           savedIn: userOrgId
             ? {
                 where: { organizationId: userOrgId },
@@ -157,6 +277,14 @@ export class CompanyService {
         certifications: true,
         industriesServed: true,
         supplyNeeds: true,
+        intentSignals: {
+          orderBy: { signalDate: 'desc' },
+          take: 10,
+        },
+        contacts: {
+          where: { isSuppressed: false },
+          orderBy: [{ emailStatus: 'asc' }, { seniority: 'asc' }],
+        },
         savedIn: userOrgId
           ? {
               where: { organizationId: userOrgId },
@@ -170,10 +298,19 @@ export class CompanyService {
       throw new Error('Company not found.');
     }
 
+    const revealedIds = await ContactService.getRevealedContactIds(
+      userOrgId,
+      company.contacts.map((c) => c.id)
+    );
+    const maskedContacts = company.contacts.map((c) =>
+      ContactService.formatContactForViewer(c, revealedIds)
+    );
+
     const savedRecord = userOrgId && (company as any).savedIn?.length > 0 ? (company as any).savedIn[0] : null;
 
     return {
       ...company,
+      contacts: maskedContacts,
       isSaved: !!savedRecord,
       savedDetails: savedRecord,
     };
@@ -188,18 +325,18 @@ export class CompanyService {
 
     const [companies, capabilities, products] = await Promise.all([
       prisma.company.findMany({
-        where: { name: { contains: q } },
+        where: { name: { contains: q, mode: 'insensitive' } },
         select: { id: true, name: true, slug: true, hqCountry: true },
         take: 5,
       }),
       prisma.companyCapability.findMany({
-        where: { name: { contains: q } },
+        where: { name: { contains: q, mode: 'insensitive' } },
         select: { name: true, capabilityType: true },
         distinct: ['name'],
         take: 5,
       }),
       prisma.companyProduct.findMany({
-        where: { name: { contains: q } },
+        where: { name: { contains: q, mode: 'insensitive' } },
         select: { name: true, category: true },
         distinct: ['name'],
         take: 5,
@@ -227,6 +364,45 @@ export class CompanyService {
     });
   }
 
+  static async getDatabaseFacets() {
+    const [totalCompanies, industries, countries, services, products, certifications] = await Promise.all([
+      prisma.company.count(),
+      prisma.industry.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, slug: true },
+      }),
+      prisma.company.groupBy({
+        by: ['hqCountry'],
+        _count: { id: true },
+        orderBy: { hqCountry: 'asc' },
+      }),
+      prisma.companyService.findMany({
+        select: { name: true },
+        distinct: ['name'],
+        orderBy: { name: 'asc' },
+      }),
+      prisma.companyProduct.findMany({
+        select: { name: true },
+        distinct: ['name'],
+        orderBy: { name: 'asc' },
+      }),
+      prisma.companyCertification.findMany({
+        select: { name: true },
+        distinct: ['name'],
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    return {
+      totalCompanies,
+      industries,
+      locations: countries.map((c) => ({ country: c.hqCountry, count: c._count.id })),
+      services: services.map((s) => s.name),
+      products: products.map((p) => p.name),
+      certifications: certifications.map((cert) => cert.name),
+    };
+  }
+
   static async verifyCompany(
     companyId: string,
     verificationStatus: 'UNVERIFIED' | 'CLAIMED' | 'VERIFIED',
@@ -251,11 +427,11 @@ export class CompanyService {
         action: 'COMPANY_VERIFY',
         entityType: 'Company',
         entityId: companyId,
-        detailsJson: JSON.stringify({
+        details: {
           status: verificationStatus,
           notes: verificationNotes,
           companyName: updated.name,
-        }),
+        },
       },
     });
 

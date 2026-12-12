@@ -87,6 +87,52 @@ export interface CompanySupplyNeed {
   description: string;
 }
 
+export interface Contact {
+  id: string;
+  companyId: string;
+  fullName: string;
+  jobTitle: string;
+  department: string;
+  seniority: 'C_LEVEL' | 'VP' | 'DIRECTOR' | 'MANAGER' | 'ENGINEER' | string;
+  workEmail?: string | null;
+  emailStatus: 'VERIFIED' | 'CATCH_ALL' | 'UNVERIFIED' | 'BOUNCED' | string;
+  directPhone?: string | null;
+  linkedinUrl?: string | null;
+  lastVerifiedAt?: string | null;
+  dataSource: string;
+  isRevealed?: boolean;
+  company?: {
+    id: string;
+    name: string;
+    slug: string;
+    hqCity: string;
+    hqCountry: string;
+    verificationStatus: VerificationStatus;
+    category?: { name: string; slug: string };
+  };
+}
+
+export interface IntentSignal {
+  id: string;
+  companyId: string;
+  signalType: 'HIRING' | 'FUNDING' | 'EXPANSION' | 'RFQ_ACTIVE' | 'CERTIFICATION_RENEWAL' | string;
+  title: string;
+  summary: string;
+  sourceUrl?: string | null;
+  signalDate: string;
+  strengthScore: number;
+}
+
+export interface LeadActivity {
+  id: string;
+  savedCompanyId: string;
+  userId?: string | null;
+  user?: { id: string; fullName: string } | null;
+  activityType: string;
+  description: string;
+  createdAt: string;
+}
+
 export interface Company {
   id: string;
   name: string;
@@ -115,6 +161,9 @@ export interface Company {
   certifications?: CompanyCertification[];
   industriesServed?: CompanyIndustryServed[];
   supplyNeeds?: CompanySupplyNeed[];
+  contacts?: Contact[];
+  intentSignals?: IntentSignal[];
+  _count?: { contacts: number };
   createdAt: string;
   updatedAt: string;
 }
@@ -134,11 +183,15 @@ export interface SavedCompany {
   organizationId: string;
   userId: string;
   user?: { id: string; fullName: string; email: string };
+  ownerUserId?: string | null;
+  owner?: { id: string; fullName: string; email: string } | null;
   companyId: string;
   company: Company;
   status: PipelineStage;
+  leadScore?: number;
   notes?: string | null;
   tags?: string | null;
+  activities?: LeadActivity[];
   createdAt: string;
   updatedAt: string;
 }
@@ -146,7 +199,7 @@ export interface SavedCompany {
 export interface SavedSearch {
   id: string;
   name: string;
-  queryParamsJson: string;
+  queryParams: Record<string, any>;
   alertFrequency: string;
   lastRunAt?: string | null;
   createdAt: string;

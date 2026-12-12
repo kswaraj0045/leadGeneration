@@ -33,11 +33,15 @@ export const AdminPage: React.FC = () => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [upgradeRequests, setUpgradeRequests] = useState<any[]>([]);
+  const [claims, setClaims] = useState<any[]>([]);
+  const [importJobs, setImportJobs] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   // CSV Import State
   const [csvContent, setCsvContent] = useState('');
+  const [importFileName, setImportFileName] = useState('dataset_import.csv');
   const [previewResult, setPreviewResult] = useState<any | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<string | null>(null);
@@ -45,11 +49,14 @@ export const AdminPage: React.FC = () => {
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const [statsRes, compRes, usersRes, orgsRes, auditRes] = await Promise.all([
+      const [statsRes, compRes, usersRes, orgsRes, upgradeRes, claimsRes, importsRes, auditRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/companies?limit=100'),
         api.get('/admin/users'),
         api.get('/admin/organizations'),
+        api.get('/admin/upgrade-requests'),
+        api.get('/admin/claims'),
+        api.get('/admin/imports'),
         api.get('/admin/audit-logs'),
       ]);
 
@@ -57,6 +64,9 @@ export const AdminPage: React.FC = () => {
       if (compRes.data?.success) setCompanies(compRes.data.data);
       if (usersRes.data?.success) setUsers(usersRes.data.data);
       if (orgsRes.data?.success) setOrgs(orgsRes.data.data);
+      if (upgradeRes.data?.success) setUpgradeRequests(upgradeRes.data.data);
+      if (claimsRes.data?.success) setClaims(claimsRes.data.data);
+      if (importsRes.data?.success) setImportJobs(importsRes.data.data);
       if (auditRes.data?.success) setAuditLogs(auditRes.data.data);
     } catch (err) {
       console.error('Error fetching admin data:', err);
@@ -94,6 +104,30 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handleGrantCredits = async (orgId: string, orgName: string) => {
+    const rawAmount = prompt(`Grant bonus reveal credits to ${orgName}:`, '50');
+    if (!rawAmount) return;
+    const amount = parseInt(rawAmount, 10);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alert('Enter a positive integer credit amount.');
+      return;
+    }
+    try {
+      const res = await api.post('/admin/credits/grant', {
+        organizationId: orgId,
+        amount,
+        creditType: 'REVEAL',
+        notes: `Admin manual grant of ${amount} reveal credits`,
+      });
+      if (res.data?.success) {
+        alert(res.data.message);
+        fetchAdminData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to grant credits.');
+    }
+  };
+
   const handlePreviewImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!csvContent.trim()) return;
@@ -108,6 +142,46 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handleReviewUpgradeRequest = async (requestId: string, status: 'APPROVED' | 'REJECTED') => {
+    try {
+      await api.patch(`/admin/upgrade-requests/${requestId}`, { status });
+      fetchAdminData();
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err.message || 'Failed to review upgrade request.');
+    }
+  };
+
+  const handleReviewClaim = async (claimId: string, status: 'APPROVED' | 'REJECTED') => {
+    try {
+      await api.patch(`/admin/claims/${claimId}`, { status });
+      fetchAdminData();
+    } catch (err: any) {
+      alert(err.message || 'Failed to review company claim.');
+    }
+  };
+
+  const handleQueueAsyncImport = async () => {
+    if (!csvContent.trim()) return;
+    setImporting(true);
+    setImportMessage(null);
+    try {
+      const res = await api.post('/admin/import/async', {
+        csvContent,
+        fileName: importFileName || 'async_dataset_import.csv',
+      });
+      if (res.data?.success) {
+        setImportMessage(res.data.message || 'Queued CSV import in background.');
+        setCsvContent('');
+        setPreviewResult(null);
+        fetchAdminData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to queue background import.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleCommitImport = async () => {
     if (!previewResult || previewResult.validRows.length === 0) return;
     setImporting(true);
@@ -115,17 +189,19 @@ export const AdminPage: React.FC = () => {
 
     try {
       const res = await api.post('/admin/import/commit', {
-        rows: previewResult.validRows,
+        validRows: previewResult.validRows,
+        fileName: importFileName || 'dataset_import.csv',
       });
 
       if (res.data?.success) {
-        setImportMessage(`Import successful! Added ${res.data.data.created} companies.`);
+        const count = res.data.data?.importedCount ?? previewResult.validRows.length;
+        setImportMessage(`Import successful! Added ${count} companies.`);
         setCsvContent('');
         setPreviewResult(null);
         fetchAdminData();
       }
     } catch (err: any) {
-      alert(err.message || 'Import commit failed');
+      alert(err?.response?.data?.message || err.message || 'Import commit failed');
     } finally {
       setImporting(false);
     }
@@ -215,7 +291,57 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
 
         {/* TAB 1: COMPANY VERIFICATION MATRIX */}
         {activeTab === 'companies' && (
-          <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
+          <div className="space-y-6">
+            {claims.filter((c) => c.status === 'PENDING_REVIEW' || c.status === 'PENDING_EMAIL').length > 0 && (
+              <div className="bg-white rounded-xl border border-teal-200 overflow-hidden shadow-xs">
+                <div className="px-4 py-3 bg-teal-50/70 border-b border-teal-200 flex items-center justify-between">
+                  <span className="text-xs font-bold text-teal-900">
+                    Company Ownership Claims ({claims.filter((c) => c.status === 'PENDING_REVIEW' || c.status === 'PENDING_EMAIL').length} pending)
+                  </span>
+                </div>
+                <div className="divide-y divide-saas-border text-xs">
+                  {claims
+                    .filter((c) => c.status === 'PENDING_REVIEW' || c.status === 'PENDING_EMAIL')
+                    .map((cl) => (
+                      <div key={cl.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-saas-primary">
+                            {cl.company?.name} — claimed by {cl.requestedBy?.fullName} ({cl.organization?.name})
+                          </div>
+                          <div className="text-saas-secondary mt-0.5 flex flex-wrap gap-2 items-center">
+                            <span className="font-mono">{cl.workEmail}</span>
+                            <span>• Role: {cl.roleAtCompany}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${cl.domainMatched ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                              {cl.domainMatched ? 'Domain Matched' : 'Domain Unmatched'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-mono">
+                              {cl.status}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleReviewClaim(cl.id, 'APPROVED')}
+                            className="px-3 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer"
+                          >
+                            Approve &amp; Verify
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewClaim(cl.id, 'REJECTED')}
+                            className="px-3 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-saas-border text-xs">
                 <thead className="bg-saas-bg text-saas-secondary font-semibold">
@@ -255,13 +381,59 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
               </table>
             </div>
           </div>
+          </div>
         )}
 
         {/* TAB 2: USERS & SUBSCRIPTIONS */}
         {activeTab === 'users' && (
-          <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-saas-border text-xs">
+          <div className="space-y-6">
+            {upgradeRequests.filter((r) => r.status === 'PENDING').length > 0 && (
+              <div className="bg-white rounded-xl border border-amber-200 overflow-hidden shadow-xs">
+                <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200 flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-900">
+                    Pending Plan Upgrade Requests ({upgradeRequests.filter((r) => r.status === 'PENDING').length})
+                  </span>
+                </div>
+                <div className="divide-y divide-saas-border text-xs">
+                  {upgradeRequests
+                    .filter((r) => r.status === 'PENDING')
+                    .map((req) => (
+                      <div key={req.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-saas-primary">
+                            {req.organization?.name || req.organizationId}
+                          </div>
+                          <div className="text-saas-secondary mt-0.5">
+                            Requested upgrade from <span className="font-mono font-semibold">{req.currentPlanCode}</span> to{' '}
+                            <span className="font-mono font-semibold text-teal-700">{req.requestedPlanCode}</span>
+                            {req.notes ? ` — "${req.notes}"` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleReviewUpgradeRequest(req.id, 'APPROVED')}
+                            className="px-3 py-1 rounded bg-saas-accent hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Approve Upgrade
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewUpgradeRequest(req.id, 'REJECTED')}
+                            className="px-3 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-saas-border overflow-hidden shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-saas-border text-xs">
                 <thead className="bg-saas-bg text-saas-secondary font-semibold">
                   <tr>
                     <th className="px-4 py-3 text-left">Full Name & Email</th>
@@ -287,15 +459,24 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
                         </td>
                         <td className="px-4 py-3 text-right">
                           {org && (
-                            <select
-                              value={org.planCode}
-                              onChange={(e) => handleUpdatePlan(org.id, e.target.value)}
-                              className="px-2 py-1 bg-white border border-saas-border rounded text-[11px] font-mono focus:outline-none focus:border-saas-accent cursor-pointer"
-                            >
-                              <option value="BASIC">BASIC</option>
-                              <option value="PRO">PRO</option>
-                              <option value="ENTERPRISE">ENTERPRISE</option>
-                            </select>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleGrantCredits(org.id, org.name)}
+                                className="px-2 py-1 rounded border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 text-[11px] font-semibold cursor-pointer"
+                              >
+                                + Grant Credits
+                              </button>
+                              <select
+                                value={org.planCode}
+                                onChange={(e) => handleUpdatePlan(org.id, e.target.value)}
+                                className="px-2 py-1 bg-white border border-saas-border rounded text-[11px] font-mono focus:outline-none focus:border-saas-accent cursor-pointer"
+                              >
+                                <option value="BASIC">BASIC</option>
+                                <option value="PRO">PRO</option>
+                                <option value="ENTERPRISE">ENTERPRISE</option>
+                              </select>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -303,6 +484,7 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
                   })}
                 </tbody>
               </table>
+            </div>
             </div>
           </div>
         )}
@@ -324,15 +506,24 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
             )}
 
             <form onSubmit={handlePreviewImport} className="space-y-3">
-              <div className="flex justify-between items-center text-xs">
+              <div className="flex justify-between items-center text-xs gap-4">
                 <label className="font-semibold text-saas-primary">CSV Payload (Header row required)</label>
-                <button
-                  type="button"
-                  onClick={() => setCsvContent(sampleCsvTemplate)}
-                  className="text-xs text-saas-accent hover:underline font-semibold cursor-pointer"
-                >
-                  Load Sample CSV Template
-                </button>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="text"
+                    value={importFileName}
+                    onChange={(e) => setImportFileName(e.target.value)}
+                    placeholder="dataset_import.csv"
+                    className="px-2 py-1 border border-saas-border rounded text-xs font-mono text-saas-primary bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCsvContent(sampleCsvTemplate)}
+                    className="text-xs text-saas-accent hover:underline font-semibold cursor-pointer"
+                  >
+                    Load Sample CSV Template
+                  </button>
+                </div>
               </div>
 
               <textarea
@@ -344,6 +535,14 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
               />
 
               <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={importing || !csvContent.trim()}
+                  onClick={handleQueueAsyncImport}
+                  className="px-4 py-2 rounded-lg border border-saas-border bg-white hover:bg-slate-50 text-saas-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Queue Background Import (BullMQ)
+                </button>
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-lg bg-saas-primary hover:bg-slate-800 text-white text-xs font-semibold shadow-xs cursor-pointer"
@@ -357,16 +556,44 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
               <div className="pt-4 border-t border-saas-border space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-saas-primary">
-                    Validation: {previewResult.validRows.length} valid / {previewResult.errors.length} errors
+                    Validation: {previewResult.validRows?.length || 0} valid / {previewResult.duplicateRows?.length || 0} duplicates / {previewResult.errorRows?.length || 0} errors
                   </span>
                   <button
                     type="button"
-                    disabled={importing || previewResult.validRows.length === 0}
+                    disabled={importing || (previewResult.validRows?.length || 0) === 0}
                     onClick={handleCommitImport}
                     className="px-4 py-1.5 rounded-lg bg-saas-accent hover:bg-teal-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
                   >
-                    {importing ? 'Importing...' : `Commit ${previewResult.validRows.length} Valid Companies`}
+                    {importing ? 'Importing...' : `Commit ${previewResult.validRows?.length || 0} Valid Companies`}
                   </button>
+                </div>
+              </div>
+            )}
+
+            {importJobs.length > 0 && (
+              <div className="pt-4 border-t border-saas-border space-y-2">
+                <h4 className="text-xs font-bold text-saas-primary">Recent Dataset Import Jobs</h4>
+                <div className="overflow-x-auto border border-saas-border rounded-lg">
+                  <table className="min-w-full divide-y divide-saas-border text-xs">
+                    <thead className="bg-saas-bg text-saas-secondary">
+                      <tr>
+                        <th className="px-3 py-2 text-left">File</th>
+                        <th className="px-3 py-2 text-left">Status</th>
+                        <th className="px-3 py-2 text-left">Imported / Total</th>
+                        <th className="px-3 py-2 text-right">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-saas-border">
+                      {importJobs.map((job) => (
+                        <tr key={job.id}>
+                          <td className="px-3 py-2 font-mono">{job.fileName}</td>
+                          <td className="px-3 py-2 font-mono text-[11px]">{job.status}</td>
+                          <td className="px-3 py-2 font-mono">{job.importedRows} / {job.totalRows}</td>
+                          <td className="px-3 py-2 text-right text-slate-500">{new Date(job.createdAt).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
@@ -393,7 +620,9 @@ Mindgrove Technologies,SERVICE_PROVIDER,India,Bengaluru,https://mindgrove.in,"Fa
                       <td className="px-4 py-3 font-semibold text-teal-700">{log.action}</td>
                       <td className="px-4 py-3 text-saas-secondary">{log.entityType} ({log.entityId?.substring(0, 8)}...)</td>
                       <td className="px-4 py-3 text-saas-primary">{log.userEmail || 'System'}</td>
-                      <td className="px-4 py-3 text-saas-secondary truncate max-w-xs">{log.detailsJson}</td>
+                      <td className="px-4 py-3 text-saas-secondary truncate max-w-xs">
+                        {typeof log.details === 'string' ? log.details : log.details ? JSON.stringify(log.details) : '—'}
+                      </td>
                       <td className="px-4 py-3 text-right text-slate-400">
                         {new Date(log.createdAt).toLocaleString()}
                       </td>

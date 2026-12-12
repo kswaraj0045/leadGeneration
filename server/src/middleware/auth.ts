@@ -1,9 +1,57 @@
 import { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../lib/prisma.js';
 import { config } from '../config/index.js';
+import { CryptoService } from '../services/cryptoService.js';
 import { AuthenticatedRequest, AuthUserPayload } from '../types/index.js';
 
-export const authenticateToken = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+async function resolveApiKeyUser(rawKey: string): Promise<AuthUserPayload | null> {
+  const keyHash = CryptoService.hashApiKey(rawKey.trim());
+  const apiKey = await prisma.apiKey.findUnique({
+    where: { keyHash },
+    select: {
+      id: true,
+      organizationId: true,
+      createdByUserId: true,
+      scopes: true,
+      revokedAt: true,
+    },
+  });
+
+  if (!apiKey || apiKey.revokedAt) return null;
+
+  await prisma.apiKey.update({
+    where: { id: apiKey.id },
+    data: { lastUsedAt: new Date() },
+  }).catch(() => {});
+
+  return {
+    userId: apiKey.createdByUserId,
+    email: `apikey+${apiKey.id}@viaset.local`,
+    role: 'COMPANY_USER',
+    organizationId: apiKey.organizationId,
+    apiKeyScopes: apiKey.scopes,
+  };
+}
+
+export const authenticateToken = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  const apiKeyHeader = req.headers['x-api-key'];
+  if (typeof apiKeyHeader === 'string' && apiKeyHeader.trim().length > 0) {
+    try {
+      const apiKeyUser = await resolveApiKeyUser(apiKeyHeader);
+      if (apiKeyUser) {
+        req.user = apiKeyUser;
+        next();
+        return;
+      }
+      res.status(401).json({ success: false, message: 'Invalid or revoked API key.' });
+      return;
+    } catch {
+      res.status(401).json({ success: false, message: 'API key authentication failed.' });
+      return;
+    }
+  }
+
   // Extract from HTTP-only cookie first, fallback to Authorization header
   let token = req.cookies?.viaset_token;
 

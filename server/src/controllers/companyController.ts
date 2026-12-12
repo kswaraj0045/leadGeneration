@@ -2,9 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { CompanyService } from '../services/companyService.js';
 import { companyQuerySchema, verifyCompanySchema, companyCreateUpdateSchema } from '../validators/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import prisma from '../lib/prisma.js';
 
 export class CompanyController {
   static async list(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -59,6 +57,18 @@ export class CompanyController {
       res.json({
         success: true,
         data: taxonomy,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async facets(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const facets = await CompanyService.getDatabaseFacets();
+      res.json({
+        success: true,
+        data: facets,
       });
     } catch (err) {
       next(err);
@@ -185,7 +195,7 @@ export class CompanyController {
           action: 'COMPANY_CREATE',
           entityType: 'Company',
           entityId: created.id,
-          detailsJson: JSON.stringify({ name: created.name }),
+          details: { name: created.name },
         },
       });
 
@@ -211,7 +221,7 @@ export class CompanyController {
           action: 'COMPANY_DELETE',
           entityType: 'Company',
           entityId: id,
-          detailsJson: JSON.stringify({ name: deleted.name }),
+          details: { name: deleted.name },
         },
       });
 

@@ -14,6 +14,7 @@ async function main() {
       maxMonthlySearches: 50,
       maxSavedCompanies: 25,
       maxMonthlyExports: 5,
+      maxMonthlyReveals: 10,
       canExportExcel: false,
       canAccessAdvancedFilters: false,
       priceMonthly: 0,
@@ -24,6 +25,7 @@ async function main() {
       maxMonthlySearches: 500,
       maxSavedCompanies: 200,
       maxMonthlyExports: 50,
+      maxMonthlyReveals: 150,
       canExportExcel: true,
       canAccessAdvancedFilters: true,
       priceMonthly: 499,
@@ -34,6 +36,7 @@ async function main() {
       maxMonthlySearches: 5000,
       maxSavedCompanies: 2000,
       maxMonthlyExports: 500,
+      maxMonthlyReveals: 1000,
       canExportExcel: true,
       canAccessAdvancedFilters: true,
       priceMonthly: 1499,
@@ -1457,27 +1460,253 @@ async function main() {
     }
   }
 
-  // 5. Seed Initial Saved Company for Demo Organization
+  // 5. Seed Contacts & Intent Signals for Companies
+  const allSeededCompanies = await prisma.company.findMany({
+    select: { id: true, name: true, slug: true, website: true, companyType: true, hqCity: true, hqCountry: true },
+  });
+
+  const personaTemplates = [
+    { suffix: 'Procurement', fullNamePrefix: 'Arjun', lastNames: ['Mehta', 'Kulkarni', 'Verma', 'Iyer', 'Desai', 'Tanaka', 'Chen'], jobTitle: 'VP of Supply Chain & Procurement', department: 'Procurement', seniority: 'VP', emailLocal: 'procurement', emailStatus: 'VERIFIED' },
+    { suffix: 'Engineering', fullNamePrefix: 'Priya', lastNames: ['Nair', 'Rao', 'Gupta', 'Menon', 'Sato', 'Lin', 'Patel'], jobTitle: 'Director of Manufacturing Engineering', department: 'Engineering', seniority: 'DIRECTOR', emailLocal: 'engineering', emailStatus: 'VERIFIED' },
+    { suffix: 'BusinessDev', fullNamePrefix: 'Vikram', lastNames: ['Sen', 'Kapoor', 'Joshi', 'Bhat', 'Suzuki', 'Wu', 'Reddy'], jobTitle: 'Head of Strategic Partnerships & Sales', department: 'Business Development', seniority: 'C_LEVEL', emailLocal: 'partnerships', emailStatus: 'CATCH_ALL' },
+  ];
+
+  const signalTemplates = [
+    {
+      signalType: 'EXPANSION',
+      titleFn: (name: string, city: string) => `${name} expanding production capacity in ${city}`,
+      summaryFn: (name: string, type: string) => `${name} announced facility equipment upgrades to increase ${type.toLowerCase()} throughput for automotive and industrial clients.`,
+      strengthScore: 84,
+      daysAgo: 6,
+    },
+    {
+      signalType: 'HIRING',
+      titleFn: (name: string) => `${name} hiring Process & Quality Engineers`,
+      summaryFn: (name: string) => `Active technical recruitment detected across SMT quality, yield engineering, and customer qualification functions at ${name}.`,
+      strengthScore: 72,
+      daysAgo: 12,
+    },
+    {
+      signalType: 'RFQ_ACTIVE',
+      titleFn: (name: string) => `Active partner qualification & sourcing inquiries`,
+      summaryFn: (name: string) => `${name} is qualifying qualified sub-tier material and component partners for upcoming production quarters.`,
+      strengthScore: 88,
+      daysAgo: 3,
+    },
+    {
+      signalType: 'CERTIFICATION_RENEWAL',
+      titleFn: (name: string) => `${name} completed annual ISO / IATF compliance audit`,
+      summaryFn: (name: string) => `Quality management compliance records refreshed for ${name} confirming active enterprise audit status.`,
+      strengthScore: 78,
+      daysAgo: 18,
+    },
+  ];
+
+  for (let idx = 0; idx < allSeededCompanies.length; idx++) {
+    const comp = allSeededCompanies[idx];
+    const domainMatch = comp.website?.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+    const domain = domainMatch && domainMatch.includes('.') ? domainMatch : `${comp.slug}.example.com`;
+
+    const existingContactsCount = await prisma.contact.count({ where: { companyId: comp.id } });
+    if (existingContactsCount === 0) {
+      const contactsToCreate = personaTemplates.slice(0, idx % 2 === 0 ? 3 : 2).map((tpl, pIdx) => {
+        const lastName = tpl.lastNames[(idx + pIdx) % tpl.lastNames.length];
+        const phoneNum = `+91-80-40${String(10 + idx).padStart(2, '0')}-${String(1000 + pIdx * 111 + idx * 7).slice(0, 4)}`;
+        return {
+          companyId: comp.id,
+          fullName: `${tpl.fullNamePrefix} ${lastName}`,
+          jobTitle: tpl.jobTitle,
+          department: tpl.department,
+          seniority: tpl.seniority,
+          workEmail: `${tpl.emailLocal}.${lastName.toLowerCase()}@${domain}`,
+          emailStatus: tpl.emailStatus,
+          directPhone: phoneNum,
+          linkedinUrl: `https://linkedin.com/in/${tpl.fullNamePrefix.toLowerCase()}-${lastName.toLowerCase()}-${comp.slug.slice(0, 8)}`,
+          lastVerifiedAt: new Date(Date.now() - (idx + 2) * 86400000),
+          dataSource: 'Verified B2B Corporate Registry',
+          isSuppressed: false,
+        };
+      });
+
+      await prisma.contact.createMany({ data: contactsToCreate });
+    }
+
+    const existingSignalsCount = await prisma.intentSignal.count({ where: { companyId: comp.id } });
+    if (existingSignalsCount === 0) {
+      const s1 = signalTemplates[idx % signalTemplates.length];
+      const s2 = signalTemplates[(idx + 2) % signalTemplates.length];
+      await prisma.intentSignal.createMany({
+        data: [
+          {
+            companyId: comp.id,
+            signalType: s1.signalType,
+            title: s1.titleFn(comp.name, comp.hqCity),
+            summary: s1.summaryFn(comp.name, comp.companyType),
+            sourceUrl: comp.website || null,
+            signalDate: new Date(Date.now() - s1.daysAgo * 86400000),
+            strengthScore: s1.strengthScore,
+          },
+          {
+            companyId: comp.id,
+            signalType: s2.signalType,
+            title: s2.titleFn(comp.name, comp.hqCity),
+            summary: s2.summaryFn(comp.name, comp.companyType),
+            sourceUrl: comp.website || null,
+            signalDate: new Date(Date.now() - s2.daysAgo * 86400000),
+            strengthScore: s2.strengthScore,
+          },
+        ],
+      });
+    }
+  }
+  console.log('✓ Contacts and Intent Signals Seeded');
+
+  // 6. Seed Initial Saved Company for Demo Organization
   const sclCompany = await prisma.company.findUnique({ where: { slug: 'scl-chandigarh' } });
   const engineerUser = await prisma.user.findUnique({ where: { email: 'engineer@mindgrove.in' } });
   if (sclCompany && engineerUser && engineerUser.organizationId) {
-    await prisma.savedCompany.upsert({
+    const savedLead = await prisma.savedCompany.upsert({
       where: {
         organizationId_companyId: {
           organizationId: engineerUser.organizationId,
           companyId: sclCompany.id,
         },
       },
-      update: {},
+      update: { leadScore: 86, ownerUserId: engineerUser.id },
       create: {
         organizationId: engineerUser.organizationId,
         userId: engineerUser.id,
+        ownerUserId: engineerUser.id,
         companyId: sclCompany.id,
         status: 'EVALUATING',
+        leadScore: 86,
         notes: 'Exploring radiation-hardened MPW shuttle run for our next-generation Secure IoT RISC-V SoC.',
         tags: 'Foundry,MPW Shuttle,180nm,Aerospace',
       },
     });
+
+    const actCount = await prisma.leadActivity.count({ where: { savedCompanyId: savedLead.id } });
+    if (actCount === 0) {
+      await prisma.leadActivity.create({
+        data: {
+          savedCompanyId: savedLead.id,
+          userId: engineerUser.id,
+          activityType: 'SAVED',
+          description: 'Added Semi-Conductor Laboratory (SCL) to Evaluating pipeline.',
+        },
+      });
+    }
+  }
+
+  // 7. Seed Live RFQ Opportunities
+  const kaynesUser = await prisma.user.findUnique({ where: { email: 'lead@kaynes-semi.com' } });
+  const adminUser = await prisma.user.findUnique({ where: { email: 'admin@viaset.io' } });
+  const oppOwnerUser = engineerUser || adminUser;
+  const oppOwnerOrgId = oppOwnerUser?.organizationId;
+  const secondaryOrgId = kaynesUser?.organizationId || oppOwnerOrgId;
+
+  if (oppOwnerUser && oppOwnerOrgId) {
+    const seedOpportunities = [
+      {
+        rfqNumber: 'RFQ-SEMI-28NM-09',
+        title: '28nm HKMG Wafer Fab Capacity for Custom Edge AI Microcontroller',
+        summary: 'Seeking foundry partner with validated 28nm HKMG process for 32-bit RISC-V edge AI SoC with embedded SRAM and hardware crypto accelerator.',
+        vertical: 'Semiconductor Foundries',
+        buyerType: 'Fabless IC Design',
+        targetGeometry: '28nm High-k Metal Gate (HKMG)',
+        requiredServices: ['Wafer Fabrication', 'MPW Shuttle', 'Foundry'],
+        requiredProducts: ['RISC-V SoC', 'Microcontrollers'],
+        certificationsRequired: ['ISO 9001', 'AEC-Q100'],
+        preferredCountries: ['India', 'Taiwan', 'Singapore'],
+        volumeRequirement: 'Pilot run 5,000 wafers/quarter scaling to 20,000',
+        budgetRange: '$250K - $1.2M / quarter',
+        deadline: new Date(Date.now() + 25 * 86400000),
+        status: 'OPEN',
+        organizationId: oppOwnerOrgId,
+        createdByUserId: oppOwnerUser.id,
+      },
+      {
+        rfqNumber: 'RFQ-EMS-IATF-44',
+        title: 'Turnkey SMT Assembly for Automotive 800V EV Battery Management Board',
+        summary: 'Requirement for certified EMS facility capable of 3D SPI, 3D AOI, potting and robotic conformal coating for dual-redundant BMS master controllers.',
+        vertical: 'Electronics Manufacturing Services (EMS)',
+        buyerType: 'Automotive Tier-1 OEM',
+        targetGeometry: '01005 passives, 0.4mm pitch BGA, Selective Soldering',
+        requiredServices: ['SMT Assembly', 'PCB Assembly', 'Box Build', 'Testing'],
+        requiredProducts: ['Battery Management Board', 'Automotive Electronics'],
+        certificationsRequired: ['IATF 16949', 'ISO 9001'],
+        preferredCountries: ['India', 'Germany', 'Malaysia'],
+        volumeRequirement: '50,000 units/annum',
+        budgetRange: '$400K - $900K / year',
+        deadline: new Date(Date.now() + 30 * 86400000),
+        status: 'OPEN',
+        organizationId: secondaryOrgId || oppOwnerOrgId,
+        createdByUserId: (kaynesUser || oppOwnerUser).id,
+      },
+      {
+        rfqNumber: 'RFQ-PCB-HDI-18',
+        title: '14-Layer Any-Layer HDI PCB Fabrication with Rogers 4350B Dielectric',
+        summary: 'High-frequency 5G mmWave antenna board with hybrid FR-4 / Rogers construction requiring controlled impedance +/- 5% and microvia reliability testing.',
+        vertical: 'PCB Manufacturing & Fabrication',
+        buyerType: 'Telecommunications OEM',
+        targetGeometry: '3 mil / 3 mil trace/space, Stacked Microvias, ENIG finish',
+        requiredServices: ['PCB Fabrication', 'HDI PCB', 'Controlled Impedance'],
+        requiredProducts: ['HDI PCB', 'RF PCB'],
+        certificationsRequired: ['IPC-6012', 'ISO 9001', 'AS9100D'],
+        preferredCountries: ['India', 'Taiwan', 'South Korea'],
+        volumeRequirement: '12,000 panels / year',
+        budgetRange: '$150K - $350K',
+        deadline: new Date(Date.now() + 18 * 86400000),
+        status: 'REVIEWING',
+        organizationId: oppOwnerOrgId,
+        createdByUserId: oppOwnerUser.id,
+      },
+      {
+        rfqNumber: 'RFQ-OSAT-BGA-12',
+        title: 'OSAT Packaging & ATE Testing for Multi-Chip QFN-64 Module',
+        summary: 'Outsourced packaging and final electrical probe testing for integrated sensor interface ASIC with high temperature burn-in testing capability.',
+        vertical: 'OSAT Packaging & Testing',
+        buyerType: 'Fabless IC Design',
+        targetGeometry: 'QFN-64 (9x9mm, 0.5mm pitch) with copper wire bonding',
+        requiredServices: ['IC Packaging', 'Semiconductor Testing', 'Wire Bonding'],
+        requiredProducts: ['QFN-64 Module', 'ASIC'],
+        certificationsRequired: ['ISO 9001'],
+        preferredCountries: ['India', 'Malaysia', 'Singapore'],
+        volumeRequirement: '100,000 packaged chips/month',
+        budgetRange: '$180K - $500K',
+        deadline: new Date(Date.now() + 21 * 86400000),
+        status: 'OPEN',
+        organizationId: oppOwnerOrgId,
+        createdByUserId: oppOwnerUser.id,
+      },
+      {
+        rfqNumber: 'RFQ-COMP-PASSIVE-07',
+        title: 'Annual Procurement of AEC-Q200 Grade MLCC Capacitors (0402 & 0603)',
+        summary: 'Direct manufacturer supply agreement for high-reliability automotive ceramic capacitors with guaranteed reel traceabilities and lead time locks.',
+        vertical: 'Electronic Components & Distribution',
+        buyerType: 'EMS Contract Manufacturer',
+        targetGeometry: '0402 10uF 16V X7R, 0603 22uF 25V X7R',
+        requiredServices: ['Component Distribution', 'Supply Chain'],
+        requiredProducts: ['MLCC Capacitors', 'Passive Components'],
+        certificationsRequired: ['AEC-Q200', 'RoHS'],
+        preferredCountries: ['Japan', 'Taiwan', 'India'],
+        volumeRequirement: '5,000,000 pieces across 4 quarters',
+        budgetRange: '$120K - $240K',
+        deadline: new Date(Date.now() - 5 * 86400000),
+        status: 'SOURCED',
+        organizationId: secondaryOrgId || oppOwnerOrgId,
+        createdByUserId: (kaynesUser || oppOwnerUser).id,
+      },
+    ];
+
+    for (const opp of seedOpportunities) {
+      await prisma.opportunity.upsert({
+        where: { rfqNumber: opp.rfqNumber },
+        update: {},
+        create: opp,
+      });
+    }
+    console.log('✓ Live RFQ Opportunities Seeded');
   }
 
   console.log('--- VIASET Database Seeding Completed Successfully ---');

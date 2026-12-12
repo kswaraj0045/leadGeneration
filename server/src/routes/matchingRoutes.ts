@@ -7,5 +7,6 @@ const router = Router();
 
 // Matching queries require authentication and count towards monthly search quota
 router.post('/query', authenticateToken, trackAndEnforceUsage('SEARCH'), MatchingController.match);
+router.post('/parse-prompt', authenticateToken, MatchingController.parsePrompt);
 
 export default router;

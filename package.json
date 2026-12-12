@@ -11,11 +11,13 @@
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "test": "npm --prefix server run test",
+    "test:e2e": "playwright test",
     "db:generate": "cd server && npx prisma generate",
     "db:push": "cd server && npx prisma db push",
     "db:seed": "cd server && npm run seed"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "concurrently": "^8.2.2"
   },
   "pnpm": {

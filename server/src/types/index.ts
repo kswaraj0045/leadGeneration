@@ -7,6 +7,7 @@ export interface AuthUserPayload {
   email: string;
   role: UserRole;
   organizationId?: string | null;
+  apiKeyScopes?: string[];
 }
 
 export interface AuthenticatedRequest extends Request {

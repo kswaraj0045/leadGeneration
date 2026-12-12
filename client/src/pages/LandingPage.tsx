@@ -32,16 +32,18 @@ export const LandingPage: React.FC = () => {
   const { isAuthenticated, user, login } = useAuth();
   const [activeTab, setActiveTab] = useState<'foundry' | 'osat' | 'pcb' | 'ems' | 'components'>('foundry');
   const [demoLoggingIn, setDemoLoggingIn] = useState(false);
+  const demoModeEnabled = import.meta.env.VITE_ENABLE_DEMO_MODE === 'true';
 
   const handleQuickDemoLogin = async (email: string) => {
+    if (!demoModeEnabled) return;
     setDemoLoggingIn(true);
     try {
       const demoPasswords: Record<string, string> = {
-        'admin@viaset.io': 'Admin123!',
-        'lead@kaynes-semi.com': 'Company123!',
-        'engineer@mindgrove.in': 'User123!',
+        'admin@viaset.io': import.meta.env.VITE_DEMO_ADMIN_PASSWORD || '',
+        'lead@kaynes-semi.com': import.meta.env.VITE_DEMO_COMPANY_PASSWORD || '',
+        'engineer@mindgrove.in': import.meta.env.VITE_DEMO_USER_PASSWORD || '',
       };
-      await login(email, demoPasswords[email] || 'Admin123!');
+      await login(email, demoPasswords[email] || '');
       navigate('/app/overview');
     } catch (err: any) {
       alert(err.message || 'Demo login failed');
@@ -191,41 +193,43 @@ export const LandingPage: React.FC = () => {
             </Link>
           </div>
 
-          {/* DEMO ACCOUNTS QUICK-SWITCH BAR */}
-          <div className="pt-4 max-w-xl mx-auto">
-            <div className="bg-white border border-saas-border rounded-xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
-              <span className="text-[11px] font-mono text-saas-secondary uppercase font-semibold flex items-center gap-1.5">
-                <Lock size={12} className="text-saas-accent" />
-                Instant Demo Access:
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={demoLoggingIn}
-                  onClick={() => handleQuickDemoLogin('admin@viaset.io')}
-                  className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
-                >
-                  Admin Portal
-                </button>
-                <button
-                  type="button"
-                  disabled={demoLoggingIn}
-                  onClick={() => handleQuickDemoLogin('lead@kaynes-semi.com')}
-                  className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
-                >
-                  Kaynes OSAT
-                </button>
-                <button
-                  type="button"
-                  disabled={demoLoggingIn}
-                  onClick={() => handleQuickDemoLogin('engineer@mindgrove.in')}
-                  className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
-                >
-                  Mindgrove Fabless
-                </button>
+          {/* DEMO ACCOUNTS QUICK-SWITCH BAR (only in demo mode) */}
+          {demoModeEnabled && (
+            <div className="pt-4 max-w-xl mx-auto">
+              <div className="bg-white border border-saas-border rounded-xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
+                <span className="text-[11px] font-mono text-saas-secondary uppercase font-semibold flex items-center gap-1.5">
+                  <Lock size={12} className="text-saas-accent" />
+                  Sandbox Access:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={demoLoggingIn}
+                    onClick={() => handleQuickDemoLogin('admin@viaset.io')}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    Admin Portal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={demoLoggingIn}
+                    onClick={() => handleQuickDemoLogin('lead@kaynes-semi.com')}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    Kaynes OSAT
+                  </button>
+                  <button
+                    type="button"
+                    disabled={demoLoggingIn}
+                    onClick={() => handleQuickDemoLogin('engineer@mindgrove.in')}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-saas-primary font-mono text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    Mindgrove Fabless
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* HIGH-FIDELITY SAAS APPLICATION WORKSPACE PREVIEW (LINEAR / STRIPE STYLE MOCKUP) */}
@@ -560,7 +564,7 @@ export const LandingPage: React.FC = () => {
               Predictable Commercial SaaS Pricing
             </h2>
             <p className="text-xs sm:text-sm text-saas-secondary">
-              Tiered access for academic evaluation, semiconductor startups, and corporate procurement divisions.
+              Tiered access for semiconductor startups, design teams, and corporate procurement divisions.
             </p>
           </div>
 
@@ -691,13 +695,13 @@ export const LandingPage: React.FC = () => {
 
           <div>
             <h4 className="font-bold text-saas-primary uppercase tracking-wider text-[11px] mb-3">
-              Academic & Standards
+              Platform Architecture
             </h4>
             <p className="text-[11px] leading-relaxed">
-              Major Academic Project — Final-Year B.Tech Computer Engineering. Built following industry-grade SaaS architecture, relational database normalization, and explainable scoring heuristics.
+              Enterprise B2B supply-chain intelligence platform built with normalized relational modeling, multi-tenant isolation, and explainable capability scoring.
             </p>
             <div className="mt-2 text-[10px] font-mono text-slate-400">
-              React 18 / TypeScript / Tailwind / Node / Prisma / SQLite
+              React 18 / TypeScript / Tailwind / Node / Prisma
             </div>
           </div>
         </div>

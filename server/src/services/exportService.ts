@@ -22,7 +22,19 @@ export interface ExportableCompany {
   'Notes'?: string;
 }
 
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
 export class ExportService {
+  static sanitizeCsvCell(value: unknown): string | number {
+    if (typeof value === 'number') return value;
+    if (value === null || value === undefined) return '';
+    const str = String(value);
+    if (FORMULA_PREFIX_RE.test(str)) {
+      return `'${str}`;
+    }
+    return str;
+  }
+
   static formatCompanyForExport(company: any, savedInfo?: any): ExportableCompany {
     const caps = (company.capabilities || []).map((c: any) => c.name).join('; ');
     const certs = (company.certifications || []).map((c: any) => c.name).join('; ');
@@ -51,7 +63,14 @@ export class ExportService {
   }
 
   static toCSV(records: ExportableCompany[]): string {
-    return Papa.unparse(records);
+    const sanitizedRecords = records.map((rec) => {
+      const out: Record<string, any> = {};
+      for (const [k, v] of Object.entries(rec)) {
+        out[k] = v === undefined ? undefined : this.sanitizeCsvCell(v);
+      }
+      return out;
+    });
+    return Papa.unparse(sanitizedRecords);
   }
 
   static async toExcel(records: ExportableCompany[], sheetTitle = 'Companies'): Promise<Buffer> {

@@ -1,21 +1,51 @@
 import { Response, NextFunction } from 'express';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { SUBSCRIPTION_PLANS } from '../config/index.js';
 
-const prisma = new PrismaClient();
-
-const getCurrentYearMonth = (): string => {
+export const getCurrentYearMonth = (): string => {
   const now = new Date();
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
 };
 
+const ACTIVE_SEARCH_FILTER_KEYS = [
+  'q',
+  'name',
+  'industry',
+  'category',
+  'companyType',
+  'country',
+  'service',
+  'product',
+  'certification',
+  'verificationStatus',
+];
+
+const isBillableSearchRequest = (req: AuthenticatedRequest): boolean => {
+  // POST /matching/query is always an active search
+  if (req.method !== 'GET') return true;
+
+  // Paginating past page 1 is passive navigation through already-executed search results
+  const page = Number(req.query.page || 1);
+  if (page > 1) return false;
+
+  // Unfiltered directory/database loads (e.g., Overview limit=6, initial Discovery / Database load) are passive browsing
+  return ACTIVE_SEARCH_FILTER_KEYS.some((key) => {
+    const val = req.query[key];
+    return typeof val === 'string' && val.trim().length > 0 && val.trim().toLowerCase() !== 'all';
+  });
+};
+
 export const trackAndEnforceUsage = (actionType: 'SEARCH' | 'EXPORT' | 'SAVE_COMPANY') => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
-    // If not authenticated or has no org, let controller handle or pass through
     if (!req.user?.organizationId) {
+      next();
+      return;
+    }
+
+    if (actionType === 'SEARCH' && !isBillableSearchRequest(req)) {
       next();
       return;
     }
@@ -24,28 +54,24 @@ export const trackAndEnforceUsage = (actionType: 'SEARCH' | 'EXPORT' | 'SAVE_COM
     const yearMonth = getCurrentYearMonth();
 
     try {
-      // Fetch org's subscription plan
-      const org = await prisma.organization.findUnique({
-        where: { id: orgId },
-        select: { planCode: true },
-      });
+      const outcome = await prisma.$transaction(async (tx) => {
+        const org = await tx.organization.findUnique({
+          where: { id: orgId },
+          select: { planCode: true },
+        });
 
-      const planCode = (org?.planCode as keyof typeof SUBSCRIPTION_PLANS) || 'BASIC';
-      const planLimits = SUBSCRIPTION_PLANS[planCode] || SUBSCRIPTION_PLANS.BASIC;
+        const planCode = (org?.planCode as keyof typeof SUBSCRIPTION_PLANS) || 'BASIC';
+        const planLimits = SUBSCRIPTION_PLANS[planCode] || SUBSCRIPTION_PLANS.BASIC;
 
-      // Get or create monthly usage record
-      let usage = await prisma.monthlyUsage.findUnique({
-        where: {
-          organizationId_yearMonth: {
-            organizationId: orgId,
-            yearMonth,
+        await tx.monthlyUsage.upsert({
+          where: {
+            organizationId_yearMonth: {
+              organizationId: orgId,
+              yearMonth,
+            },
           },
-        },
-      });
-
-      if (!usage) {
-        usage = await prisma.monthlyUsage.create({
-          data: {
+          update: {},
+          create: {
             organizationId: orgId,
             yearMonth,
             searchesUsed: 0,
@@ -53,61 +79,89 @@ export const trackAndEnforceUsage = (actionType: 'SEARCH' | 'EXPORT' | 'SAVE_COM
             savedCompaniesCount: 0,
           },
         });
-      }
 
-      // Check quota limits
-      if (actionType === 'SEARCH') {
-        if (usage.searchesUsed >= planLimits.maxMonthlySearches) {
-          res.status(429).json({
-            success: false,
-            message: `Monthly search limit reached (${planLimits.maxMonthlySearches} searches for ${planLimits.name}). Please upgrade your plan for higher quotas.`,
-            quotaExceeded: true,
-            plan: planCode,
+        if (actionType === 'SEARCH') {
+          const updated = await tx.monthlyUsage.updateMany({
+            where: {
+              organizationId: orgId,
+              yearMonth,
+              searchesUsed: { lt: planLimits.maxMonthlySearches },
+            },
+            data: { searchesUsed: { increment: 1 } },
           });
-          return;
+
+          if (updated.count === 0) {
+            return {
+              allowed: false as const,
+              planCode,
+              message: `Monthly search limit reached (${planLimits.maxMonthlySearches} searches for ${planLimits.name}). Please upgrade your plan for higher quotas.`,
+            };
+          }
+          return { allowed: true as const };
         }
 
-        // Increment searches in background
-        await prisma.monthlyUsage.update({
-          where: { id: usage.id },
-          data: { searchesUsed: { increment: 1 } },
-        });
-      } else if (actionType === 'EXPORT') {
-        if (usage.exportsUsed >= planLimits.maxMonthlyExports) {
-          res.status(429).json({
-            success: false,
-            message: `Monthly data export limit reached (${planLimits.maxMonthlyExports} exports for ${planLimits.name}). Upgrade to Pro or Enterprise for additional exports.`,
-            quotaExceeded: true,
-            plan: planCode,
+        if (actionType === 'EXPORT') {
+          const updated = await tx.monthlyUsage.updateMany({
+            where: {
+              organizationId: orgId,
+              yearMonth,
+              exportsUsed: { lt: planLimits.maxMonthlyExports },
+            },
+            data: { exportsUsed: { increment: 1 } },
           });
-          return;
+
+          if (updated.count === 0) {
+            return {
+              allowed: false as const,
+              planCode,
+              message: `Monthly data export limit reached (${planLimits.maxMonthlyExports} exports for ${planLimits.name}). Upgrade to Pro or Enterprise for additional exports.`,
+            };
+          }
+          return { allowed: true as const };
         }
 
-        await prisma.monthlyUsage.update({
-          where: { id: usage.id },
-          data: { exportsUsed: { increment: 1 } },
-        });
-      } else if (actionType === 'SAVE_COMPANY') {
-        const savedCount = await prisma.savedCompany.count({
-          where: { organizationId: orgId },
-        });
+        if (actionType === 'SAVE_COMPANY') {
+          const companyId = req.body?.companyId as string | undefined;
+          if (companyId) {
+            const alreadySaved = await tx.savedCompany.findUnique({
+              where: { organizationId_companyId: { organizationId: orgId, companyId } },
+              select: { id: true },
+            });
+            if (alreadySaved) {
+              return { allowed: true as const };
+            }
+          }
 
-        if (savedCount >= planLimits.maxSavedCompanies) {
-          res.status(429).json({
-            success: false,
-            message: `Saved companies limit reached (${planLimits.maxSavedCompanies} companies for ${planLimits.name}). Please upgrade to store more potential partners.`,
-            quotaExceeded: true,
-            plan: planCode,
+          const savedCount = await tx.savedCompany.count({
+            where: { organizationId: orgId },
           });
-          return;
+
+          if (savedCount >= planLimits.maxSavedCompanies) {
+            return {
+              allowed: false as const,
+              planCode,
+              message: `Saved companies limit reached (${planLimits.maxSavedCompanies} companies for ${planLimits.name}). Please upgrade to store more potential partners.`,
+            };
+          }
+          return { allowed: true as const };
         }
+
+        return { allowed: true as const };
+      });
+
+      if (!outcome.allowed) {
+        res.status(429).json({
+          success: false,
+          message: outcome.message,
+          quotaExceeded: true,
+          plan: outcome.planCode,
+        });
+        return;
       }
 
       next();
     } catch (err) {
-      console.error('Error tracking usage:', err);
-      // Fail open to avoid blocking legitimate requests if usage table encounters issue
-      next();
+      next(err);
     }
   };
 };

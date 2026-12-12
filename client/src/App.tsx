@@ -3,8 +3,16 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { AcceptInvitePage } from './pages/AcceptInvitePage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { PrivacyPage } from './pages/PrivacyPage';
+import { TermsPage } from './pages/TermsPage';
+import { OptOutPage } from './pages/OptOutPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { DiscoveryPage } from './pages/DiscoveryPage';
+import { CompanyDatabasePage } from './pages/CompanyDatabasePage';
 import { MatchingPage } from './pages/MatchingPage';
 import { SavedWorkspacePage } from './pages/SavedWorkspacePage';
 import { SavedSearchesPage } from './pages/SavedSearchesPage';
@@ -59,6 +67,13 @@ export const App: React.FC = () => {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/opt-out" element={<OptOutPage />} />
 
         {/* Redirect /app to /app/overview */}
         <Route path="/app" element={<Navigate to="/app/overview" replace />} />
@@ -66,6 +81,7 @@ export const App: React.FC = () => {
         {/* Intelligence & Discovery (Open Access) */}
         <Route path="/app/overview" element={<OverviewPage />} />
         <Route path="/app/discovery" element={<DiscoveryPage />} />
+        <Route path="/app/database" element={<CompanyDatabasePage />} />
         <Route path="/app/matching" element={<MatchingPage />} />
         <Route path="/app/opportunities" element={<OpportunitiesPage />} />
         <Route path="/app/industries" element={<IndustryExplorerPage />} />

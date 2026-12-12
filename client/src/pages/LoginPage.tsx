@@ -29,7 +29,10 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const demoModeEnabled = import.meta.env.VITE_ENABLE_DEMO_MODE === 'true';
+
   const fillDemoAccount = async (demoEmail: string, demoPass: string) => {
+    if (!demoModeEnabled) return;
     setEmail(demoEmail);
     setPassword(demoPass);
     setError(null);
@@ -63,58 +66,60 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Quick Demo Fill Buttons */}
-          <div className="bg-slate-100 p-4 rounded-xl border border-slate-200 space-y-2">
-            <p className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-2">
-              ⚡ Quick 1-Click Demo Logins:
-            </p>
-            <div className="grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('admin@viaset.io', 'Admin123!')}
-                className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
-              >
-                <div className="flex items-center gap-2">
-                  <Shield size={14} className="text-amber-500" />
-                  <div>
-                    <span className="font-semibold text-slate-900 block">Platform Admin</span>
-                    <span className="text-[10px] text-slate-500">Dr. Vikram Chandra (Full Admin Privileges)</span>
+          {/* Quick Demo Fill Buttons (only when VITE_ENABLE_DEMO_MODE=true) */}
+          {demoModeEnabled && (
+            <div className="bg-slate-100 p-4 rounded-xl border border-slate-200 space-y-2">
+              <p className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-2">
+                Quick Sandbox Logins:
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => fillDemoAccount('admin@viaset.io', import.meta.env.VITE_DEMO_ADMIN_PASSWORD || '')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
+                >
+                  <div className="flex items-center gap-2">
+                    <Shield size={14} className="text-amber-500" />
+                    <div>
+                      <span className="font-semibold text-slate-900 block">Platform Admin</span>
+                      <span className="text-[10px] text-slate-500">Full Admin Privileges</span>
+                    </div>
                   </div>
-                </div>
-                <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
-              </button>
+                  <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('lead@kaynes-semi.com', 'Company123!')}
-                className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
-              >
-                <div className="flex items-center gap-2">
-                  <Building size={14} className="text-indigo-500" />
-                  <div>
-                    <span className="font-semibold text-slate-900 block">Company Admin (Pro Plan)</span>
-                    <span className="text-[10px] text-slate-500">Rajesh Nair (Kaynes Semicon)</span>
+                <button
+                  type="button"
+                  onClick={() => fillDemoAccount('lead@kaynes-semi.com', import.meta.env.VITE_DEMO_COMPANY_PASSWORD || '')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
+                >
+                  <div className="flex items-center gap-2">
+                    <Building size={14} className="text-indigo-500" />
+                    <div>
+                      <span className="font-semibold text-slate-900 block">Company Admin (Pro Plan)</span>
+                      <span className="text-[10px] text-slate-500">Kaynes Semicon</span>
+                    </div>
                   </div>
-                </div>
-                <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
-              </button>
+                  <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('engineer@mindgrove.in', 'User123!')}
-                className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
-              >
-                <div className="flex items-center gap-2">
-                  <User size={14} className="text-teal-500" />
-                  <div>
-                    <span className="font-semibold text-slate-900 block">Engineering User (Basic)</span>
-                    <span className="text-[10px] text-slate-500">Ananya Sharma (Mindgrove Tech)</span>
+                <button
+                  type="button"
+                  onClick={() => fillDemoAccount('engineer@mindgrove.in', import.meta.env.VITE_DEMO_USER_PASSWORD || '')}
+                  className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-left text-xs text-slate-700 transition-colors group"
+                >
+                  <div className="flex items-center gap-2">
+                    <User size={14} className="text-teal-500" />
+                    <div>
+                      <span className="font-semibold text-slate-900 block">Engineering User (Basic)</span>
+                      <span className="text-[10px] text-slate-500">Mindgrove Tech</span>
+                    </div>
                   </div>
-                </div>
-                <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
-              </button>
+                  <span className="text-[10px] text-teal-600 font-mono group-hover:underline">Fill &rarr;</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Login Form */}
           <div className="bg-white p-8 rounded-xl border border-slate-200 shadow-sm">
@@ -146,9 +151,14 @@ export const LoginPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                    Password
+                  </label>
+                  <Link to="/forgot-password" className="text-[11px] font-semibold text-teal-700 hover:underline">
+                    Forgot password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <Lock size={16} />

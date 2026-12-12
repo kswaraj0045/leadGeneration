@@ -1,9 +1,8 @@
 import { Response, NextFunction } from 'express';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 import { savedSearchSchema } from '../validators/index.js';
+import { processSavedSearchAlertJob } from '../jobs/workers.js';
 import { AuthenticatedRequest } from '../types/index.js';
-
-const prisma = new PrismaClient();
 
 export class SearchController {
   static async listSaved(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -22,7 +21,7 @@ export class SearchController {
         success: true,
         data: savedSearches.map((s) => ({
           ...s,
-          queryParams: JSON.parse(s.queryParamsJson || '{}'),
+          queryParams: typeof s.queryParams === 'string' ? JSON.parse(s.queryParams) : s.queryParams || {},
         })),
       });
     } catch (err) {
@@ -44,7 +43,7 @@ export class SearchController {
           organizationId: req.user.organizationId,
           userId: req.user.userId,
           name: data.name,
-          queryParamsJson: JSON.stringify(data.queryParams),
+          queryParams: data.queryParams,
           alertFrequency: data.alertFrequency,
         },
       });
@@ -105,6 +104,26 @@ export class SearchController {
       res.json({
         success: true,
         data: history,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async runAlertNow(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const existing = await prisma.savedSearch.findUnique({ where: { id } });
+      if (!existing || existing.organizationId !== req.user?.organizationId) {
+        res.status(404).json({ success: false, message: 'Saved search not found' });
+        return;
+      }
+
+      const result = await processSavedSearchAlertJob(id);
+      res.json({
+        success: true,
+        message: `Alert digest executed (${result.matchCount} matching suppliers).`,
+        data: result,
       });
     } catch (err) {
       next(err);

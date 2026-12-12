@@ -1,18 +1,21 @@
 import { Response, NextFunction } from 'express';
-import { PrismaClient } from '@prisma/client';
-import { matchingQuerySchema } from '../validators/index.js';
+import prisma from '../lib/prisma.js';
+import { matchingQuerySchema, parsePromptSchema } from '../validators/index.js';
 import { matchingEngine } from '../services/matchingEngine.js';
+import { AiService } from '../services/aiService.js';
 import { AuthenticatedRequest } from '../types/index.js';
-
-const prisma = new PrismaClient();
 
 export class MatchingController {
   static async match(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const criteria = matchingQuerySchema.parse(req.body);
 
-      // Load companies with all nested relations required for matching
-      const companies = await prisma.company.findMany({
+      // Pre-filter candidate companies in PostgreSQL before loading relations and scoring
+      const candidateWhere = matchingEngine.buildCandidateWhere(criteria);
+      let companies = await prisma.company.findMany({
+        where: candidateWhere,
+        take: 150,
+        orderBy: [{ verificationStatus: 'desc' }, { updatedAt: 'desc' }],
         include: {
           category: {
             select: { name: true, slug: true },
@@ -24,6 +27,24 @@ export class MatchingController {
           industriesServed: true,
         },
       });
+
+      // If strict pre-filter returned 0 candidates and location-only or broad fallback is helpful, evaluate top verified candidates
+      if (companies.length === 0 && Object.keys(candidateWhere).length > 0) {
+        companies = await prisma.company.findMany({
+          take: 50,
+          orderBy: [{ verificationStatus: 'desc' }, { updatedAt: 'desc' }],
+          include: {
+            category: {
+              select: { name: true, slug: true },
+            },
+            capabilities: true,
+            products: true,
+            services: true,
+            certifications: true,
+            industriesServed: true,
+          },
+        });
+      }
 
       // Execute rule-based explainable matching engine
       const rankedResults = matchingEngine.evaluate(companies as any, criteria);
@@ -39,7 +60,7 @@ export class MatchingController {
               ...criteria.targetProducts,
               ...criteria.targetServices,
             ].join(', ')})`,
-            filtersJson: JSON.stringify(criteria),
+            filters: criteria as any,
             resultCount: rankedResults.length,
           },
         });
@@ -58,6 +79,19 @@ export class MatchingController {
             certifications: 0.10,
           },
         },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async parsePrompt(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { prompt } = parsePromptSchema.parse(req.body);
+      const parsed = await AiService.parseSourcingPrompt(prompt);
+      res.json({
+        success: true,
+        data: parsed,
       });
     } catch (err) {
       next(err);

@@ -54,25 +54,30 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Academic Attribution & Standards */}
+          {/* Enterprise Standards */}
           <div>
             <h4 className="text-[11px] font-bold text-saas-primary uppercase tracking-wider mb-2.5">
-              Academic Standards
+              Enterprise Standards
             </h4>
             <p className="text-[11px] leading-relaxed mb-3">
-              Major Academic Project — Final-Year B.Tech Computer Engineering. Built following industry-grade SaaS architecture, relational database normalization, and explainable scoring heuristics.
+              Built with multi-tenant organization isolation, normalized relational database modeling, and explainable partner matching.
             </p>
             <div className="flex flex-col gap-1 text-[10px] font-mono text-slate-400">
               <span className="flex items-center gap-1.5"><Layers size={12} /> React 18 / TypeScript / Tailwind</span>
-              <span className="flex items-center gap-1.5"><Database size={12} /> Node.js / Prisma ORM / SQLite</span>
+              <span className="flex items-center gap-1.5"><Database size={12} /> Node.js / Prisma ORM</span>
             </div>
           </div>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-saas-border flex flex-col sm:flex-row items-center justify-between text-[11px] text-saas-secondary">
+        <div className="mt-8 pt-6 border-t border-saas-border flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-saas-secondary">
           <p>© {new Date().getFullYear()} VIASET Intelligence Platform. All rights reserved.</p>
-          <p className="mt-1 sm:mt-0 font-mono text-[10px] text-slate-400">
-            Designed for Semiconductor & Electronics Supply-Chain Discovery
+          <div className="flex flex-wrap items-center gap-4">
+            <Link to="/privacy" className="hover:text-saas-primary">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-saas-primary">Terms of Service</Link>
+            <Link to="/opt-out" className="hover:text-saas-primary">Contact Opt-Out (GDPR / CCPA)</Link>
+          </div>
+          <p className="font-mono text-[10px] text-slate-400">
+            Designed for Semiconductor &amp; Electronics Supply-Chain Discovery
           </p>
         </div>
       </div>

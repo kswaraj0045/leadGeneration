@@ -1,10 +1,8 @@
 import { Response, NextFunction } from 'express';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 import { ExportService } from '../services/exportService.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { SUBSCRIPTION_PLANS } from '../config/index.js';
-
-const prisma = new PrismaClient();
 
 export class ExportController {
   static async exportCompanies(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

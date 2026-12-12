@@ -60,6 +60,9 @@ export const MatchingPage: React.FC = () => {
   });
 
   // State
+  const [promptInput, setPromptInput] = useState('');
+  const [parsingPrompt, setParsingPrompt] = useState(false);
+  const [promptNote, setPromptNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [matches, setMatches] = useState<MatchingResultItem[]>([]);
@@ -126,6 +129,31 @@ export const MatchingPage: React.FC = () => {
     if (customProductInput.trim() && !selectedProducts.includes(customProductInput.trim())) {
       setSelectedProducts([...selectedProducts, customProductInput.trim()]);
       setCustomProductInput('');
+    }
+  };
+
+  const handleParsePrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (promptInput.trim().length < 5) return;
+    setParsingPrompt(true);
+    setPromptNote(null);
+    try {
+      const res = await api.post('/matching/parse-prompt', { prompt: promptInput });
+      if (res.data?.success && res.data.data?.requirements) {
+        const req = res.data.data.requirements;
+        if (req.targetServices?.length) setSelectedServices(req.targetServices);
+        if (req.targetProducts?.length) setSelectedProducts(req.targetProducts);
+        if (req.preferredCountries?.length) setSelectedLocations(req.preferredCountries);
+        if (req.requiredCertifications?.length) {
+          setSelectedCertifications(req.requiredCertifications);
+          setNoCertPreference(false);
+        }
+        setPromptNote(`Extracted criteria (${res.data.data.mode}) — review and click Find Matching Companies.`);
+      }
+    } catch (err: any) {
+      setPromptNote(err.message || 'Sign in to use automated sourcing spec extraction.');
+    } finally {
+      setParsingPrompt(false);
     }
   };
 
@@ -232,6 +260,37 @@ export const MatchingPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* LEFT COLUMN: WHAT KIND OF BUSINESS PARTNER DO YOU NEED? (5 cols) */}
           <div className="lg:col-span-5 space-y-5">
+            <form onSubmit={handleParsePrompt} className="bg-white rounded-xl border border-saas-border p-4 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-saas-primary flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-saas-accent" />
+                  Describe Your Sourcing Need (Optional)
+                </label>
+                <span className="text-[10px] font-mono text-saas-secondary">Auto-fills criteria</span>
+              </div>
+              <textarea
+                rows={2}
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                placeholder="e.g. Need IATF 16949 certified PCB assembly and 0402 SMT partners in India for EV battery controllers"
+                className="w-full px-3 py-2 text-xs border border-saas-border rounded-lg focus:outline-none focus:border-saas-accent resize-none"
+              />
+              <div className="flex items-center justify-between gap-2">
+                {promptNote ? (
+                  <span className="text-[11px] text-teal-700">{promptNote}</span>
+                ) : (
+                  <span className="text-[11px] text-saas-secondary">Supports BOM or engineering spec text</span>
+                )}
+                <button
+                  type="submit"
+                  disabled={parsingPrompt || promptInput.trim().length < 5}
+                  className="px-3 py-1 rounded-md bg-saas-primary hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {parsingPrompt ? 'Parsing...' : 'Extract Criteria'}
+                </button>
+              </div>
+            </form>
+
             <div className="bg-white rounded-xl border border-saas-border p-5 shadow-xs space-y-6">
               <div>
                 <h2 className="text-base font-bold text-saas-primary">

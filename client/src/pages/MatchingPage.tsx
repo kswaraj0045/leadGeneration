@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles,
@@ -16,6 +16,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
   Search,
   X,
   ExternalLink,
@@ -69,6 +73,10 @@ export const MatchingPage: React.FC = () => {
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [matches, setMatches] = useState<MatchingResultItem[]>([]);
+  const [resultsView, setResultsView] = useState<'cards' | 'table'>('cards');
+  const [currentPage, setCurrentPage] = useState(1);
+  const RESULTS_PER_PAGE = 6;
+  const resultsTopRef = useRef<HTMLDivElement | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<any | null>(null);
   const [savedCompanyIds, setSavedCompanyIds] = useState<string[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -193,6 +201,7 @@ export const MatchingPage: React.FC = () => {
       if (res.data?.success) {
         const results = res.data.data?.matches || res.data.data?.results || [];
         setMatches(results);
+        setCurrentPage(1);
         setSearched(true);
       } else {
         setMatches([]);
@@ -232,6 +241,7 @@ export const MatchingPage: React.FC = () => {
     setSelectedCertifications([]);
     setNoCertPreference(true);
     setMatches([]);
+    setCurrentPage(1);
     setError(null);
     setSearched(false);
   };
@@ -259,7 +269,7 @@ export const MatchingPage: React.FC = () => {
 
   return (
     <AppLayout>
-      <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
+      <div className="space-y-6">
         {/* HEADER */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-saas-border pb-4">
           <div>
@@ -295,10 +305,10 @@ export const MatchingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 2-COLUMN LAYOUT: SEARCH REQUIREMENTS & MATCHING RESULTS */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* 2-COLUMN LAYOUT: STICKY SEARCH REQUIREMENTS & PAGINATED MATCHING RESULTS */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT COLUMN: WHAT KIND OF BUSINESS PARTNER DO YOU NEED? (5 cols) */}
-          <div className="lg:col-span-5 space-y-5">
+          <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
             <form onSubmit={handleParsePrompt} className="bg-white rounded-xl border border-saas-border p-4 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-saas-primary flex items-center gap-1.5">
@@ -663,38 +673,77 @@ export const MatchingPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ) : searched && matches.length > 0 ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-saas-border">
+            ) : searched && matches.length > 0 ? (() => {
+              const totalResultPages = Math.max(1, Math.ceil(matches.length / RESULTS_PER_PAGE));
+              const safePage = Math.min(currentPage, totalResultPages);
+              const startIdx = (safePage - 1) * RESULTS_PER_PAGE;
+              const paginatedMatches = matches.slice(startIdx, startIdx + RESULTS_PER_PAGE);
+              const goToPage = (p: number) => {
+                setCurrentPage(p);
+                resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              };
+
+              return (
+              <div ref={resultsTopRef} className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-saas-border">
                   <div>
                     <h2 className="text-sm font-bold text-saas-primary">
                       Matching Companies ({matches.length})
                     </h2>
                     <p className="text-xs text-saas-secondary">
-                      Sorted by how closely they match your requirements
+                      Showing {startIdx + 1}–{Math.min(startIdx + RESULTS_PER_PAGE, matches.length)} of {matches.length} ranked partners
                     </p>
                   </div>
-                  <span className="text-xs font-mono font-bold text-saas-accent bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
-                    Best Match: {matches[0]?.totalScore}%
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-bold text-saas-accent bg-teal-50 border border-teal-200 px-2 py-1 rounded">
+                      Best Match: {matches[0]?.totalScore}%
+                    </span>
+                    <div className="inline-flex rounded-lg border border-saas-border bg-white p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setResultsView('cards')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                          resultsView === 'cards' ? 'bg-saas-accent text-white' : 'text-saas-secondary hover:text-saas-primary'
+                        }`}
+                        title="Card view"
+                      >
+                        <LayoutGrid size={12} />
+                        <span>Cards</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setResultsView('table')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                          resultsView === 'table' ? 'bg-saas-accent text-white' : 'text-saas-secondary hover:text-saas-primary'
+                        }`}
+                        title="Compact table view"
+                      >
+                        <List size={12} />
+                        <span>Table</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
+                {resultsView === 'cards' ? (
                 <div className="space-y-3">
-                  {matches.map((item) => {
+                  {paginatedMatches.map((item) => {
                     const company = item.company;
                     const isSaved = savedCompanyIds.includes(company.id);
+                    const visibleReasons = item.matchReasons?.slice(0, 3) || [];
+                    const extraReasonsCount = Math.max(0, (item.matchReasons?.length || 0) - 3);
 
                     return (
                       <div
                         key={company.id}
-                        className="bg-white rounded-xl border border-saas-border p-5 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-4"
+                        className="bg-white rounded-xl border border-saas-border p-4 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-3"
                       >
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <h3
                                 onClick={() => setSelectedCompany(company)}
-                                className="text-base font-bold text-saas-primary hover:text-saas-accent transition-colors cursor-pointer"
+                                className="text-sm font-bold text-saas-primary hover:text-saas-accent transition-colors cursor-pointer"
                               >
                                 {company.name}
                               </h3>
@@ -706,9 +755,9 @@ export const MatchingPage: React.FC = () => {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3 text-xs text-saas-secondary">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-saas-secondary">
                             <span className="flex items-center gap-1 font-medium text-saas-primary">
-                              <MapPin size={13} className="text-slate-400" />
+                              <MapPin size={12} className="text-slate-400" />
                               {company.hqCity}, {company.hqCountry}
                             </span>
                             <span>•</span>
@@ -723,20 +772,24 @@ export const MatchingPage: React.FC = () => {
 
                           {/* PLAIN BUSINESS LANGUAGE MATCH EXPLANATIONS */}
                           <div className="pt-2 border-t border-slate-100">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                              Why this company matches:
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {item.matchReasons && item.matchReasons.length > 0 ? (
-                                item.matchReasons.map((reason, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800 bg-emerald-50/90 border border-emerald-200/80 px-2 py-0.5 rounded"
-                                  >
-                                    <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                                    <span>{reason}</span>
-                                  </span>
-                                ))
+                            <div className="flex flex-wrap gap-1.5 items-center">
+                              {visibleReasons.length > 0 ? (
+                                <>
+                                  {visibleReasons.map((reason, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800 bg-emerald-50/90 border border-emerald-200/80 px-2 py-0.5 rounded"
+                                    >
+                                      <CheckCircle2 size={11} className="text-emerald-600 shrink-0" />
+                                      <span>{reason}</span>
+                                    </span>
+                                  ))}
+                                  {extraReasonsCount > 0 && (
+                                    <span className="text-[11px] font-mono text-saas-secondary px-1.5 py-0.5 rounded bg-slate-100">
+                                      +{extraReasonsCount} more
+                                    </span>
+                                  )}
+                                </>
                               ) : (
                                 <span className="text-[11px] text-slate-500">
                                   Matches your general industry and geographic requirements.
@@ -747,7 +800,7 @@ export const MatchingPage: React.FC = () => {
                         </div>
 
                         {/* CARD ACTIONS */}
-                        <div className="pt-3 border-t border-saas-border flex items-center justify-between">
+                        <div className="pt-2.5 border-t border-saas-border flex items-center justify-between">
                           <button
                             type="button"
                             onClick={() => setSelectedCompany(company)}
@@ -775,8 +828,127 @@ export const MatchingPage: React.FC = () => {
                     );
                   })}
                 </div>
+                ) : (
+                <div className="bg-white rounded-xl border border-saas-border shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-saas-bg text-saas-secondary font-semibold border-b border-saas-border">
+                        <tr>
+                          <th className="px-4 py-3">Company</th>
+                          <th className="px-4 py-3">Location</th>
+                          <th className="px-4 py-3">Score</th>
+                          <th className="px-4 py-3">Why It Matches</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-saas-border">
+                        {paginatedMatches.map((item) => {
+                          const company = item.company;
+                          const isSaved = savedCompanyIds.includes(company.id);
+                          return (
+                            <tr key={company.id} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="px-4 py-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedCompany(company)}
+                                  className="font-bold text-saas-primary hover:text-saas-accent text-left cursor-pointer"
+                                >
+                                  {company.name}
+                                </button>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  <VerificationBadge status={company.verificationStatus} size="sm" />
+                                  <span className="text-[10px] text-saas-secondary font-mono">
+                                    {company.category?.name || company.companyType}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-saas-secondary whitespace-nowrap">
+                                {company.hqCity}, {company.hqCountry}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold font-mono">
+                                  {item.totalScore}%
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 max-w-xs">
+                                <p className="text-[11px] text-emerald-800 line-clamp-2">
+                                  {item.matchReasons?.[0] || 'Industry & geographic alignment'}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedCompany(company)}
+                                  className="px-2.5 py-1 rounded border border-saas-border bg-white hover:bg-slate-50 text-[11px] font-semibold text-saas-primary cursor-pointer"
+                                >
+                                  Profile
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSaved || savingId === company.id}
+                                  onClick={() => handleSaveCompany(company.id)}
+                                  className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                                    isSaved
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                                      : 'bg-saas-accent hover:bg-teal-700 text-white'
+                                  }`}
+                                >
+                                  {isSaved ? 'Saved to Pipeline' : 'Save Company'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                )}
+
+                {totalResultPages > 1 && (
+                  <div className="pt-2 flex items-center justify-between border-t border-saas-border">
+                    <span className="text-xs text-saas-secondary font-mono">
+                      Page {safePage} of {totalResultPages}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => goToPage(safePage - 1)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-saas-border bg-white text-xs font-semibold text-saas-primary hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft size={13} />
+                        <span>Prev</span>
+                      </button>
+                      {Array.from({ length: totalResultPages }, (_, idx) => idx + 1).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => goToPage(p)}
+                          className={`w-7 h-7 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            p === safePage
+                              ? 'bg-saas-accent text-white'
+                              : 'border border-saas-border bg-white text-saas-secondary hover:text-saas-primary hover:bg-slate-50'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalResultPages}
+                        onClick={() => goToPage(safePage + 1)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-saas-border bg-white text-xs font-semibold text-saas-primary hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        <span>Next</span>
+                        <ChevronRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : searched && matches.length === 0 ? (
+              );
+            })() : searched && matches.length === 0 ? (
               <div className="bg-white rounded-xl border border-saas-border p-12 text-center shadow-xs space-y-3">
                 <AlertCircle size={32} className="text-slate-400 mx-auto" />
                 <h3 className="text-sm font-bold text-saas-primary">No companies match all criteria</h3>
